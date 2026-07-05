@@ -1,0 +1,679 @@
+package tickle
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+)
+
+// Lexer tokenizes Tickle configuration input
+type Lexer struct {
+	input   string
+	pos     int
+	line    int
+	col     int
+	result  *Map
+	err     error
+	lastTok int
+}
+
+// NewLexer creates a new Lexer
+func NewLexer(input string) *Lexer {
+	return &Lexer{
+		input: input,
+		pos:   0,
+		line:  1,
+		col:   1,
+	}
+}
+
+// location returns the current location
+func (l *Lexer) location() Location {
+	return Location{Line: l.line, Column: l.col}
+}
+
+// peek returns the current character without advancing
+func (l *Lexer) peek() rune {
+	if l.pos >= len(l.input) {
+		return 0
+	}
+	return rune(l.input[l.pos])
+}
+
+// peekN returns the character at pos+n without advancing
+func (l *Lexer) peekN(n int) rune {
+	if l.pos+n >= len(l.input) {
+		return 0
+	}
+	return rune(l.input[l.pos+n])
+}
+
+// advance moves to the next character
+func (l *Lexer) advance() rune {
+	if l.pos >= len(l.input) {
+		return 0
+	}
+	r := rune(l.input[l.pos])
+	l.pos++
+	if r == '\n' {
+		l.line++
+		l.col = 1
+	} else {
+		l.col++
+	}
+	return r
+}
+
+// skipWhitespace skips whitespace and comments
+func (l *Lexer) skipWhitespace() {
+	for {
+		r := l.peek()
+		if r == 0 {
+			return
+		}
+		if r == ' ' || r == '\t' || r == '\n' || r == '\r' {
+			l.advance()
+			continue
+		}
+		if r == '#' {
+			// Skip comment until end of line
+			for l.peek() != 0 && l.peek() != '\n' {
+				l.advance()
+			}
+			continue
+		}
+		break
+	}
+}
+
+// Lex returns the next token
+func (l *Lexer) Lex(lval *yySymType) int {
+	l.skipWhitespace()
+
+	if l.pos >= len(l.input) {
+		return 0
+	}
+
+	r := l.peek()
+
+	// Single character tokens
+	switch r {
+	case ':':
+		l.advance()
+		l.lastTok = COLON
+		return COLON
+	case ',':
+		l.advance()
+		l.lastTok = COMMA
+		return COMMA
+	case '{':
+		l.advance()
+		l.lastTok = LBRACE
+		return LBRACE
+	case '}':
+		l.advance()
+		l.lastTok = RBRACE
+		return RBRACE
+	case '[':
+		l.advance()
+		l.lastTok = LBRACKET
+		return LBRACKET
+	case ']':
+		l.advance()
+		l.lastTok = RBRACKET
+		return RBRACKET
+	case '.':
+		l.advance()
+		l.lastTok = DOT
+		return DOT
+	case '|':
+		return l.lexPipeString(lval)
+	}
+
+	// String literals
+	if r == '"' || r == '\'' {
+		return l.lexString(lval, r)
+	}
+
+	// Raw string block
+	if r == '~' && l.peekN(1) == '~' && l.peekN(2) == '~' {
+		return l.lexRawString(lval)
+	}
+
+	// Numbers (including sign)
+	if unicode.IsDigit(r) || r == '+' || r == '-' {
+		return l.lexNumber(lval)
+	}
+
+	// Identifiers and keywords
+	if unicode.IsLetter(r) || r == '_' {
+		return l.lexIdent(lval)
+	}
+
+	l.err = &ParseError{
+		Message:  fmt.Sprintf("unexpected character: %c", r),
+		Location: l.location(),
+	}
+	return 0
+}
+
+// lexPipeString lexes a pipe string (| ... to end of line)
+func (l *Lexer) lexPipeString(lval *yySymType) int {
+	l.advance() // consume |
+
+	var sb strings.Builder
+
+	// Read until end of line
+	for l.peek() != 0 && l.peek() != '\n' {
+		sb.WriteRune(l.advance())
+	}
+
+	// Trim the result
+	lval.str = strings.TrimSpace(sb.String())
+	l.lastTok = STRING
+	return STRING
+}
+
+// lexString lexes a string literal
+func (l *Lexer) lexString(lval *yySymType, quote rune) int {
+	l.advance() // consume opening quote
+	var sb strings.Builder
+
+	for {
+		r := l.peek()
+		if r == 0 {
+			l.err = &ParseError{
+				Message:  "unterminated string",
+				Location: l.location(),
+			}
+			return 0
+		}
+		if r == '\n' {
+			l.err = &ParseError{
+				Message:  "string cannot span multiple lines",
+				Location: l.location(),
+			}
+			return 0
+		}
+		if r == quote {
+			l.advance() // consume closing quote
+			break
+		}
+		if r == '\\' {
+			l.advance() // consume backslash
+			escaped := l.advance()
+			switch escaped {
+			case 'n':
+				sb.WriteRune('\n')
+			case 't':
+				sb.WriteRune('\t')
+			case 'r':
+				sb.WriteRune('\r')
+			case '\\':
+				sb.WriteRune('\\')
+			case '"':
+				sb.WriteRune('"')
+			case '\'':
+				sb.WriteRune('\'')
+			default:
+				sb.WriteRune(escaped)
+			}
+			continue
+		}
+		sb.WriteRune(l.advance())
+	}
+
+	lval.str = sb.String()
+	l.lastTok = STRING
+	return STRING
+}
+
+// lexRawString lexes a raw string block (~~~...~~~)
+func (l *Lexer) lexRawString(lval *yySymType) int {
+	// Consume opening ~~~
+	l.advance() // ~
+	l.advance() // ~
+	l.advance() // ~
+
+	// Skip to end of line
+	for l.peek() != 0 && l.peek() != '\n' {
+		if l.peek() != ' ' && l.peek() != '\t' && l.peek() != '\r' {
+			l.err = &ParseError{
+				Message:  "unexpected content after opening ~~~",
+				Location: l.location(),
+			}
+			return 0
+		}
+		l.advance()
+	}
+	if l.peek() == '\n' {
+		l.advance()
+	}
+
+	// Read lines until we find a line ending with ~~~
+	var lines []string
+	baseIndent := -1
+
+	for {
+		if l.pos >= len(l.input) {
+			l.err = &ParseError{
+				Message:  "unclosed raw string block",
+				Location: l.location(),
+			}
+			return 0
+		}
+
+		// Read current line
+		lineStart := l.pos
+		indent := 0
+		for l.peek() == ' ' {
+			l.advance()
+			indent++
+		}
+		for l.peek() == '\t' {
+			l.advance()
+			indent += 4 // treat tab as 4 spaces
+		}
+
+		// Check if this line ends with ~~~
+		lineContentStart := l.pos
+		lineEnd := l.pos
+		for l.peek() != 0 && l.peek() != '\n' {
+			lineEnd = l.pos + 1
+			l.advance()
+		}
+
+		line := l.input[lineContentStart:lineEnd]
+		trimmedLine := strings.TrimRight(line, " \t\r")
+
+		if trimmedLine == "~~~" {
+			// End of raw string block
+			if l.peek() == '\n' {
+				l.advance()
+			}
+			break
+		}
+
+		// Store line with its content
+		fullLine := l.input[lineStart:lineEnd]
+		lines = append(lines, fullLine)
+
+		// Track minimum indent for non-empty lines
+		if len(strings.TrimSpace(fullLine)) > 0 && (baseIndent == -1 || indent < baseIndent) {
+			baseIndent = indent
+		}
+
+		if l.peek() == '\n' {
+			l.advance()
+		}
+	}
+
+	if baseIndent == -1 {
+		baseIndent = 0
+	}
+
+	// Process lines: expand tabs, remove base indentation
+	var rawLines []string
+	for _, line := range lines {
+		if len(line) == 0 || len(strings.TrimSpace(line)) == 0 {
+			rawLines = append(rawLines, "")
+			continue
+		}
+
+		// First, expand all tabs to spaces
+		expanded := expandTabs(line, 4)
+
+		// Remove base indentation (now in spaces)
+		if len(expanded) >= baseIndent {
+			expanded = expanded[baseIndent:]
+		}
+
+		rawLines = append(rawLines, strings.TrimRight(expanded, "\r"))
+	}
+
+	// Handle backslash continuation: merge lines ending with \ (not \\)
+	var result strings.Builder
+	var hasPrevBackslash bool
+	for i, line := range rawLines {
+		if line == "" {
+			hasPrevBackslash = false
+			if result.Len() > 0 {
+				result.WriteRune('\n')
+			}
+			continue
+		}
+
+		if i > 0 {
+			if !hasPrevBackslash {
+				result.WriteRune('\n')
+			}
+		}
+
+		// Check for escaped backslash at end of line: \\ at end
+		if strings.HasSuffix(line, "\\\\") {
+			// Escaped backslash: \\ at end -> keep as one backslash
+			line = line[:len(line)-1] // remove one backslash (\\ -> \)
+			hasPrevBackslash = false
+		} else if strings.HasSuffix(line, "\\") {
+			// Line continuation: remove backslash
+			line = line[:len(line)-1] // remove trailing backslash
+			hasPrevBackslash = true
+		} else {
+			hasPrevBackslash = false
+		}
+
+		result.WriteString(line)
+	}
+
+	// Add trailing newline
+	if !hasPrevBackslash {
+		result.WriteRune('\n')
+	}
+
+	lval.str = result.String()
+	l.lastTok = STRING
+	return STRING
+}
+
+// lexNumber lexes a number literal
+func (l *Lexer) lexNumber(lval *yySymType) int {
+	var sb strings.Builder
+	startLoc := l.location()
+
+	// Handle sign
+	sign := int64(1)
+	if l.peek() == '+' {
+		l.advance()
+	} else if l.peek() == '-' {
+		sign = -1
+		l.advance()
+	}
+
+	// Check for hex, octal, binary, or decimal prefix
+	if l.peek() == '0' {
+		next := l.peekN(1)
+		if next == 'x' || next == 'X' {
+			// Hexadecimal
+			l.advance() // 0
+			l.advance() // x
+			for isHexDigit(l.peek()) {
+				sb.WriteRune(l.advance())
+			}
+			val, err := strconv.ParseUint(sb.String(), 16, 64)
+			if err != nil {
+				l.err = &ParseError{Message: "invalid hex number", Location: startLoc}
+				return 0
+			}
+			lval.uint64Val = val
+			l.lastTok = UINT64
+			return UINT64
+		}
+		if next == 'b' || next == 'B' {
+			// Binary
+			l.advance() // 0
+			l.advance() // b
+			for isBinaryDigit(l.peek()) {
+				sb.WriteRune(l.advance())
+			}
+			val, err := strconv.ParseUint(sb.String(), 2, 64)
+			if err != nil {
+				l.err = &ParseError{Message: "invalid binary number", Location: startLoc}
+				return 0
+			}
+			lval.uint64Val = val
+			l.lastTok = UINT64
+			return UINT64
+		}
+		if next == 'o' || next == 'O' {
+			// Octal
+			l.advance() // 0
+			l.advance() // o
+			for isOctalDigit(l.peek()) {
+				sb.WriteRune(l.advance())
+			}
+			val, err := strconv.ParseUint(sb.String(), 8, 64)
+			if err != nil {
+				l.err = &ParseError{Message: "invalid octal number", Location: startLoc}
+				return 0
+			}
+			lval.uint64Val = val
+			l.lastTok = UINT64
+			return UINT64
+		}
+		if next == 'd' || next == 'D' {
+			// Decimal unsigned
+			l.advance() // 0
+			l.advance() // d
+			for unicode.IsDigit(l.peek()) {
+				sb.WriteRune(l.advance())
+			}
+			val, err := strconv.ParseUint(sb.String(), 10, 64)
+			if err != nil {
+				l.err = &ParseError{Message: "invalid decimal unsigned number", Location: startLoc}
+				return 0
+			}
+			lval.uint64Val = val
+			l.lastTok = UINT64
+			return UINT64
+		}
+	}
+
+	// Read the number digits
+	hasDecimal := false
+	for {
+		r := l.peek()
+		if unicode.IsDigit(r) {
+			sb.WriteRune(l.advance())
+		} else if r == '.' && !hasDecimal {
+			// Check if next char is a digit (not a key separator)
+			if unicode.IsDigit(l.peekN(1)) {
+				hasDecimal = true
+				sb.WriteRune(l.advance())
+			} else {
+				break
+			}
+		} else {
+			break
+		}
+	}
+
+	numStr := sb.String()
+	if numStr == "" {
+		l.err = &ParseError{Message: "expected number", Location: startLoc}
+		return 0
+	}
+
+	// Check for suffix
+	suffix := l.readSuffix()
+
+	if hasDecimal {
+		// Floating point number
+		val, err := strconv.ParseFloat(numStr, 64)
+		if err != nil {
+			l.err = &ParseError{Message: "invalid floating point number", Location: startLoc}
+			return 0
+		}
+		lval.float64Val = float64(sign) * val
+		l.lastTok = FLOAT64
+		return FLOAT64
+	}
+
+	if suffix != "" {
+		val, err := strconv.ParseUint(numStr, 10, 64)
+		if err != nil {
+			l.err = &ParseError{Message: "invalid number", Location: startLoc}
+			return 0
+		}
+
+		// Check if it's a time duration suffix
+		if isDurationSuffix(suffix) {
+			multiplier := getDurationMultiplier(suffix)
+			lval.durationVal = time.Duration(val) * multiplier
+			l.lastTok = DURATION
+			return DURATION
+		}
+
+		// Size suffix - return as unsigned integer
+		multiplier := getSizeMultiplier(suffix)
+		if multiplier == 0 {
+			l.err = &ParseError{Message: fmt.Sprintf("unknown suffix: %s", suffix), Location: startLoc}
+			return 0
+		}
+		lval.uint64Val = val * multiplier
+		l.lastTok = UINT64
+		return UINT64
+	}
+
+	// Signed integer
+	val, err := strconv.ParseInt(numStr, 10, 64)
+	if err != nil {
+		l.err = &ParseError{Message: "invalid integer", Location: startLoc}
+		return 0
+	}
+	lval.int64Val = sign * val
+	l.lastTok = INT64
+	return INT64
+}
+
+// readSuffix reads a potential suffix (kb, mb, gb, tb, pb, eb, ns, us, ms, s, m, h)
+func (l *Lexer) readSuffix() string {
+	// Check for two-letter suffixes first
+	if l.pos+1 < len(l.input) {
+		two := strings.ToLower(l.input[l.pos : l.pos+2])
+		switch two {
+		case "kb", "mb", "gb", "tb", "pb", "eb", "ns", "us", "ms":
+			l.advance()
+			l.advance()
+			return two
+		}
+	}
+
+	// Check for single-letter suffixes
+	if l.pos < len(l.input) {
+		one := strings.ToLower(string(l.input[l.pos]))
+		switch one {
+		case "s", "m", "h":
+			l.advance()
+			return one
+		}
+	}
+
+	return ""
+}
+
+// isDurationSuffix checks if the suffix is a time duration suffix
+func isDurationSuffix(suffix string) bool {
+	switch strings.ToLower(suffix) {
+	case "ns", "us", "ms", "s", "m", "h":
+		return true
+	default:
+		return false
+	}
+}
+
+// getDurationMultiplier returns the time.Duration multiplier for a duration suffix
+func getDurationMultiplier(suffix string) time.Duration {
+	switch strings.ToLower(suffix) {
+	case "ns":
+		return time.Nanosecond
+	case "us":
+		return time.Microsecond
+	case "ms":
+		return time.Millisecond
+	case "s":
+		return time.Second
+	case "m":
+		return time.Minute
+	case "h":
+		return time.Hour
+	default:
+		return 0
+	}
+}
+
+// getSizeMultiplier returns the multiplier for a size suffix
+func getSizeMultiplier(suffix string) uint64 {
+	switch strings.ToLower(suffix) {
+	case "kb":
+		return 1 << 10
+	case "mb":
+		return 1 << 20
+	case "gb":
+		return 1 << 30
+	case "tb":
+		return 1 << 40
+	case "pb":
+		return 1 << 50
+	case "eb":
+		return 1 << 60
+	default:
+		return 0
+	}
+}
+
+// lexIdent lexes an identifier or keyword
+func (l *Lexer) lexIdent(lval *yySymType) int {
+	var sb strings.Builder
+	for {
+		r := l.peek()
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' {
+			sb.WriteRune(l.advance())
+		} else {
+			break
+		}
+	}
+
+	ident := sb.String()
+
+	// Check for keywords
+	switch ident {
+	case "true":
+		lval.boolVal = true
+		l.lastTok = BOOL
+		return BOOL
+	case "false":
+		lval.boolVal = false
+		l.lastTok = BOOL
+		return BOOL
+	}
+
+	lval.str = ident
+	l.lastTok = IDENT
+	return IDENT
+}
+
+// isHexDigit checks if a rune is a hex digit
+func isHexDigit(r rune) bool {
+	return unicode.IsDigit(r) || (r >= 'a' && r <= 'f') || (r >= 'A' && r <= 'F')
+}
+
+// isOctalDigit checks if a rune is an octal digit
+func isOctalDigit(r rune) bool {
+	return r >= '0' && r <= '7'
+}
+
+// isBinaryDigit checks if a rune is a binary digit
+func isBinaryDigit(r rune) bool {
+	return r == '0' || r == '1'
+}
+
+// expandTabs expands tabs to spaces with the given tab width
+func expandTabs(s string, tabWidth int) string {
+	var result strings.Builder
+	col := 0
+	for _, r := range s {
+		if r == '\t' {
+			spaces := tabWidth - (col % tabWidth)
+			for i := 0; i < spaces; i++ {
+				result.WriteRune(' ')
+			}
+			col += spaces
+		} else {
+			result.WriteRune(r)
+			col++
+		}
+	}
+	return result.String()
+}
