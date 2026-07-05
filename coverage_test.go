@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"codeberg.org/yuce/tickle/go-tickle"
+	"codeberg.org/yuce/go-tickle"
 )
 
 // --- ast.go coverage ---

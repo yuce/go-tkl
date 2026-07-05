@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"codeberg.org/yuce/tickle/go-tickle"
+	"codeberg.org/yuce/go-tickle"
 )
 
 func printErr(text string) {

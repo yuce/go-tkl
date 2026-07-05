@@ -3,7 +3,7 @@ package tickle_test
 import (
 	"testing"
 
-	"codeberg.org/yuce/tickle/go-tickle"
+	"codeberg.org/yuce/go-tickle"
 )
 
 func BenchmarkUnmarshalToMapSimple(b *testing.B) {
