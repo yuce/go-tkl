@@ -199,7 +199,7 @@ func marshalMap(v reflect.Value, sb *strings.Builder, indent int, seen map[uintp
 		for i, e := range entries {
 			sb.WriteString(formatKey(e.key))
 			sb.WriteString(": ")
-			isComplex, err := marshalValue(e.value, sb, indent, seen, false, false, false)
+			isComplex, err := marshalValue(e.value, sb, indent, seen, false, true, false)
 			if err != nil {
 				return err
 			}
@@ -217,7 +217,7 @@ func marshalMap(v reflect.Value, sb *strings.Builder, indent int, seen map[uintp
 		sb.WriteString(elemInd)
 		sb.WriteString(formatKey(e.key))
 		sb.WriteString(": ")
-		isComplex, err := marshalValue(e.value, sb, indent+1, seen, false, false, false)
+		isComplex, err := marshalValue(e.value, sb, indent+1, seen, false, true, false)
 		if err != nil {
 			return err
 		}
@@ -380,12 +380,12 @@ func marshalSlice(v reflect.Value, sb *strings.Builder, indent int, seen map[uin
 		// Check if it's a multiline string - handle specially to avoid double-indentation
 		if item.Kind() == reflect.String && strings.Contains(item.String(), "\n") {
 			isComplex = true
-			if _, err := marshalValue(item, sb, indent+1, seen, false, false, true); err != nil {
+			if _, err := marshalValue(item, sb, indent+1, seen, false, true, true); err != nil {
 				return false, err
 			}
 		} else {
 			sb.WriteString(indentLevel(indent + 1))
-			isComplex, err = marshalValue(item, sb, indent+1, seen, false, false, true)
+			isComplex, err = marshalValue(item, sb, indent+1, seen, false, true, true)
 			if err != nil {
 				return false, err
 			}

@@ -1491,3 +1491,60 @@ func TestMarshalMapStringMapStringMapStringAny(t *testing.T) {
 		t.Errorf("expected 'deep: | value', got:\n%s", result)
 	}
 }
+
+type StructA struct {
+	FieldA string
+	FieldB int
+}
+
+func TestMarshalMapOfSliceOfStruct(t *testing.T) {
+	m := map[string]any{
+		"As": []StructA{
+			{
+				FieldA: "textA",
+				FieldB: 1,
+			},
+		},
+	}
+	s, err := tickle.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("marshalled: %s", s)
+	target := `As: [
+    {
+        FieldA: | textA
+        FieldB: 1
+    }
+]
+`
+	if target != s {
+		t.Fatalf("expected:\n%s\n\ngot:\n%s\n", target, s)
+	}
+}
+
+func TestMarshalMapOfMapOfStruct(t *testing.T) {
+	m := map[string]any{
+		"As": map[string]StructA{
+			"Bs": {
+				FieldA: "textA",
+				FieldB: 1,
+			},
+		},
+	}
+	s, err := tickle.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("marshalled: %s", s)
+	target := `As: {
+    Bs: {
+        FieldA: | textA
+        FieldB: 1
+    }
+}
+`
+	if target != s {
+		t.Fatalf("expected:\n%s\n\ngot:\n%s\n", target, s)
+	}
+}
