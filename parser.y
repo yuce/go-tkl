@@ -28,7 +28,7 @@ import (
 }
 
 // Tokens
-%token <str>        STRING IDENT
+%token <str>        STRING IDENT PLACEHOLDER
 %token <int64Val>   INT64
 %token <uint64Val>  UINT64
 %token <float64Val> FLOAT64
@@ -161,6 +161,16 @@ value:
 	| DURATION
 	{
 		$$ = newDurationValue($1, yylex.(*Lexer).location())
+	}
+	| PLACEHOLDER
+	{
+		lexer := yylex.(*Lexer)
+		v, err := lexer.resolvePlaceholder($1)
+		if err != nil {
+			yylex.Error(err.Error())
+			return 1
+		}
+		$$ = v
 	}
 	| LBRACE map_contents RBRACE
 	{
@@ -357,6 +367,26 @@ func Parse(input []byte, output map[string]any) error {
 		return errors.New("tickle: output map must not be nil")
 	}
 	lexer := NewLexer(string(input))
+	yyParse(lexer)
+	if lexer.err != nil {
+		return lexer.err
+	}
+	for _, entry := range lexer.result.Entries {
+		output[entry.Key] = entry.value.toNative()
+	}
+	return nil
+}
+
+// ParseWithResolver parses Tickle configuration from input bytes into the given
+// output map, resolving any placeholders using the provided resolver. The
+// output map must not be nil. If a placeholder cannot be resolved (because the
+// resolver is nil or does not provide a value for it), an error is returned.
+func ParseWithResolver(input []byte, output map[string]any, resolver Resolver) error {
+	if output == nil {
+		return errors.New("tickle: output map must not be nil")
+	}
+	lexer := NewLexer(string(input))
+	lexer.resolver = resolver
 	yyParse(lexer)
 	if lexer.err != nil {
 		return lexer.err

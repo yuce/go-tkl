@@ -17,6 +17,7 @@ type Lexer struct {
 	result  *Map
 	err     error
 	lastTok int
+	resolver Resolver
 }
 
 // NewLexer creates a new Lexer
@@ -130,6 +131,15 @@ func (l *Lexer) Lex(lval *yySymType) int {
 		return DOT
 	case '|':
 		return l.lexPipeString(lval)
+	case '$':
+		if l.peekN(1) == '(' {
+			return l.lexPlaceholder(lval)
+		}
+		l.err = &ParseError{
+			Message:  "unexpected character: $",
+			Location: l.location(),
+		}
+		return 0
 	}
 
 	// String literals
@@ -174,6 +184,72 @@ func (l *Lexer) lexPipeString(lval *yySymType) int {
 	lval.str = strings.TrimSpace(sb.String())
 	l.lastTok = STRING
 	return STRING
+}
+
+// lexPlaceholder lexes a placeholder of the form $(name), where name is one or
+// more alphanumeric characters, underscores or colons.
+func (l *Lexer) lexPlaceholder(lval *yySymType) int {
+	startLoc := l.location()
+	l.advance() // consume $
+	l.advance() // consume (
+
+	var sb strings.Builder
+	for {
+		r := l.peek()
+		if r == 0 {
+			l.err = &ParseError{Message: "unterminated placeholder", Location: startLoc}
+			return 0
+		}
+		if r == ')' {
+			l.advance() // consume )
+			break
+		}
+		if !isPlaceholderChar(r) {
+			l.err = &ParseError{
+				Message:  fmt.Sprintf("invalid placeholder name: %c", r),
+				Location: l.location(),
+			}
+			return 0
+		}
+		sb.WriteRune(l.advance())
+	}
+
+	name := sb.String()
+	if name == "" {
+		l.err = &ParseError{Message: "empty placeholder name", Location: startLoc}
+		return 0
+	}
+
+	lval.str = name
+	l.lastTok = PLACEHOLDER
+	return PLACEHOLDER
+}
+
+// resolvePlaceholder resolves a placeholder name to its value using the lexer's
+// resolver. It returns an error if the resolver is nil, the placeholder is not
+// found, or the resolved value has an unsupported type.
+func (l *Lexer) resolvePlaceholder(name string) (*value, error) {
+	if l.resolver == nil {
+		return nil, &ParseError{
+			Message:  fmt.Sprintf("unresolved placeholder: $(%s)", name),
+			Location: l.location(),
+		}
+	}
+	v, ok := l.resolver(name)
+	if !ok {
+		return nil, &ParseError{
+			Message:  fmt.Sprintf("no value for placeholder: $(%s)", name),
+			Location: l.location(),
+		}
+	}
+	val, err := newValueFromAny(v, l.location())
+	if err != nil {
+		return nil, &ParseError{
+			Message:  fmt.Sprintf("invalid value for placeholder %q: %v", name, err),
+			Location: l.location(),
+		}
+	}
+	return val, nil
 }
 
 // lexString lexes a string literal
@@ -642,6 +718,16 @@ func (l *Lexer) lexIdent(lval *yySymType) int {
 	lval.str = ident
 	l.lastTok = IDENT
 	return IDENT
+}
+
+// isPlaceholderChar reports whether r is a valid placeholder name character:
+// an ASCII letter, digit, underscore or colon.
+func isPlaceholderChar(r rune) bool {
+	return (r >= 'a' && r <= 'z') ||
+		(r >= 'A' && r <= 'Z') ||
+		(r >= '0' && r <= '9') ||
+		r == '_' ||
+		r == ':'
 }
 
 // isHexDigit checks if a rune is a hex digit
