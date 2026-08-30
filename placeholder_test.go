@@ -1,7 +1,7 @@
 package tickle_test
 
 import (
-	"strings"
+	"reflect"
 	"testing"
 	"time"
 
@@ -78,7 +78,7 @@ func TestPlaceholderBool(t *testing.T) {
 func TestPlaceholderDuration(t *testing.T) {
 	input := `timeout: $(TIMEOUT)`
 	m := mustParseWithResolver(t, input, mapResolver(map[string]any{
-		"TIMEOUT": 30*time.Second,
+		"TIMEOUT": 30 * time.Second,
 	}))
 	if m["timeout"] != 30*time.Second {
 		t.Errorf("expected %v, got %v", 30*time.Second, m["timeout"])
@@ -217,15 +217,41 @@ func TestPlaceholderNilResolverErrors(t *testing.T) {
 	}
 }
 
-func TestPlaceholderUnresolvedError(t *testing.T) {
+func TestPlaceholderUnresolved(t *testing.T) {
 	input := `a: $(MISSING)`
 	m := make(map[string]any)
 	err := tickle.ParseWithResolver([]byte(input), m, mapResolver(map[string]any{}))
-	if err == nil {
-		t.Fatal("expected error for unresolved placeholder")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(err.Error(), "MISSING") {
-		t.Errorf("error should mention the placeholder name, got: %v", err)
+}
+
+func TestPlaceholderUnresolvedValues(t *testing.T) {
+	input := `
+		a1: $(MISSING)
+		a2: {
+			b21: | exists
+			b22: $(MISSING)
+			b23: [ 1 $(MISSING) 2 ]
+		}
+		b23: [ $(MISSING) 2 3 ]
+
+	`
+	m := map[string]any{}
+	err := tickle.ParseWithResolver([]byte(input), m, mapResolver(map[string]any{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := map[string]any{
+		"a2": map[string]any{
+			"b21": "exists",
+			"b23": []any{int64(1), int64(2)},
+		},
+		"b23": []any{int64(2), int64(3)},
+	}
+	t.Logf("m: %v", m)
+	if !isEqual(m, target) {
+		t.Fatal("expected m to be equal with target")
 	}
 }
 
@@ -295,5 +321,46 @@ enabled: $(API:enabled)  # evaluates to a boolean`
 	}
 	if m["enabled"] != true {
 		t.Errorf("enabled: expected true, got %v", m["enabled"])
+	}
+}
+
+func isEqual(a, b any) bool {
+	v1 := reflect.ValueOf(a)
+	v2 := reflect.ValueOf(b)
+	return isEqualValues(v1, v2)
+}
+
+func isEqualValues(v1, v2 reflect.Value) bool {
+	if v1.Type() != v2.Type() {
+		return false
+	}
+	switch v1.Kind() {
+	case reflect.Map:
+		if v1.Len() != v2.Len() {
+			return false
+		}
+		it := v1.MapRange()
+		for it.Next() {
+			if !isEqualValues(it.Value(), v2.MapIndex(it.Key())) {
+				return false
+			}
+		}
+		return true
+	case reflect.Slice:
+		if v1.Len() != v2.Len() {
+			return false
+		}
+		for i, v := range v1.Seq2() {
+			if !isEqualValues(v, v2.Index(int(i.Int()))) {
+				return false
+			}
+		}
+		return true
+	case reflect.Interface:
+		return isEqualValues(v1.Elem(), v2.Elem())
+	case reflect.Struct:
+		panic("unsupported")
+	default:
+		return v1.Equal(v2)
 	}
 }

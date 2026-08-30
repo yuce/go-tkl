@@ -10,13 +10,13 @@ import (
 
 // Lexer tokenizes Tickle configuration input
 type Lexer struct {
-	input   string
-	pos     int
-	line    int
-	col     int
-	result  *Map
-	err     error
-	lastTok int
+	input    string
+	pos      int
+	line     int
+	col      int
+	result   *Map
+	err      error
+	lastTok  int
 	resolver Resolver
 }
 
@@ -225,9 +225,9 @@ func (l *Lexer) lexPlaceholder(lval *yySymType) int {
 	return PLACEHOLDER
 }
 
-// resolvePlaceholder resolves a placeholder name to its value using the lexer's
-// resolver. It returns an error if the resolver is nil, the placeholder is not
-// found, or the resolved value has an unsupported type.
+// resolvePlaceholder resolves a placeholder name to its value using the lexer's resolver.
+// It returns an error if the resolver is nil, or if it resolves to an unsupported type.
+// It returns nil if the placeholder is not found.
 func (l *Lexer) resolvePlaceholder(name string) (*value, error) {
 	if l.resolver == nil {
 		return nil, &ParseError{
@@ -237,10 +237,7 @@ func (l *Lexer) resolvePlaceholder(name string) (*value, error) {
 	}
 	v, ok := l.resolver(name)
 	if !ok {
-		return nil, &ParseError{
-			Message:  fmt.Sprintf("no value for placeholder: $(%s)", name),
-			Location: l.location(),
-		}
+		return nil, nil
 	}
 	val, err := newValueFromAny(v, l.location())
 	if err != nil {

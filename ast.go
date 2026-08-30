@@ -163,13 +163,18 @@ func newDurationValue(d time.Duration, loc Location) *value {
 func (m *Map) toNative() map[string]any {
 	result := make(map[string]any, len(m.Entries))
 	for _, entry := range m.Entries {
-		result[entry.Key] = entry.value.toNative()
+		if entry.value != nil {
+			result[entry.Key] = entry.value.toNative()
+		}
 	}
 	return result
 }
 
 // toNative converts a value to its native Go type
 func (v *value) toNative() any {
+	if v == nil {
+		return nil
+	}
 	switch v.typ {
 	case typeInt64:
 		return v.int64
@@ -194,9 +199,11 @@ func (v *value) toNative() any {
 
 // toNative converts a List to []any
 func (l *List) toNative() []any {
-	result := make([]any, len(l.items))
-	for i, item := range l.items {
-		result[i] = item.toNative()
+	result := make([]any, 0, len(l.items))
+	for _, item := range l.items {
+		if item != nil {
+			result = append(result, item.toNative())
+		}
 	}
 	return result
 }

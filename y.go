@@ -204,7 +204,9 @@ func Parse(input []byte, output map[string]any) error {
 		return lexer.err
 	}
 	for _, entry := range lexer.result.Entries {
-		output[entry.Key] = entry.value.toNative()
+		if entry.value != nil {
+			output[entry.Key] = entry.value.toNative()
+		}
 	}
 	return nil
 }
@@ -224,7 +226,9 @@ func ParseWithResolver(input []byte, output map[string]any, resolver Resolver) e
 		return lexer.err
 	}
 	for _, entry := range lexer.result.Entries {
-		output[entry.Key] = entry.value.toNative()
+		if entry.value != nil {
+			output[entry.Key] = entry.value.toNative()
+		}
 	}
 	return nil
 }
