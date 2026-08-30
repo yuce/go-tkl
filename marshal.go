@@ -93,7 +93,7 @@ func marshalValue(v reflect.Value, sb *strings.Builder, indent int, seen map[uin
 	kind := v.Kind()
 
 	// Handle nil pointers
-	if kind == reflect.Ptr {
+	if kind == reflect.Pointer {
 		if v.IsNil() {
 			return false, nil
 		}
@@ -137,7 +137,7 @@ func marshalValue(v reflect.Value, sb *strings.Builder, indent int, seen map[uin
 	}
 
 	// Handle time.Duration (it's int64 internally)
-	if v.Type() == reflect.TypeOf(time.Duration(0)) {
+	if v.Type() == reflect.TypeFor[time.Duration]() {
 		return false, marshalInt64(v.Int(), sb)
 	}
 
@@ -319,7 +319,7 @@ func isZero(v reflect.Value) bool {
 		return v.Uint() == 0
 	case reflect.Float32, reflect.Float64:
 		return v.Float() == 0
-	case reflect.Interface, reflect.Ptr:
+	case reflect.Interface, reflect.Pointer:
 		return v.IsNil()
 	default:
 		return false

@@ -419,8 +419,7 @@ func TestUnmarshal1(t *testing.T) {
 	m := make(map[string]any)
 	err := tickle.Parse([]byte(text1), m)
 	if err != nil {
-		var te *tickle.ParseError
-		if errors.As(err, &te) {
+		if te, ok := errors.AsType[*tickle.ParseError](err); ok {
 			lines := strings.Split(text1, "\n")
 			fmt.Println("error line:", lines[te.Location.Line-1])
 		}

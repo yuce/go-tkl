@@ -666,7 +666,7 @@ func expandTabs(s string, tabWidth int) string {
 	for _, r := range s {
 		if r == '\t' {
 			spaces := tabWidth - (col % tabWidth)
-			for i := 0; i < spaces; i++ {
+			for range spaces {
 				result.WriteRune(' ')
 			}
 			col += spaces
