@@ -28,7 +28,7 @@ import (
 }
 
 // Tokens
-%token <str>        STRING IDENT PLACEHOLDER
+%token <str>        STRING IDENT PLACEHOLDER DEFAULT_NAME
 %token <int64Val>   INT64
 %token <uint64Val>  UINT64
 %token <float64Val> FLOAT64
@@ -36,14 +36,14 @@ import (
 %token <durationVal> DURATION
 
 // Literal tokens
-%token COLON COMMA LBRACE RBRACE LBRACKET RBRACKET DOT
+%token COLON COMMA LBRACE RBRACE LBRACKET RBRACKET DOT EQUALS
 
 // Types for non-terminals
 %type <mapVal>    config map_contents
 %type <val>       value
 %type <listVal>   list_contents
-%type <entries>   key_value_pairs
-%type <entry>     key_value_pair
+%type <entries>   statements
+%type <entry>     key_value_pair statement
 %type <values>    list_items
 %type <dottedKey> dotted_key
 %type <keyParts>  key_parts
@@ -52,10 +52,13 @@ import (
 %%
 
 config:
-	key_value_pairs
+	statements
 	{
 		m := newMap()
 		for _, entry := range $1 {
+			if entry.value == nil {
+				continue
+			}
 			if err := setDottedKey(m, entry.Key, entry.value, entry.location); err != nil {
 				yylex.Error(err.Error())
 				return 1
@@ -71,18 +74,44 @@ config:
 	}
 	;
 
-key_value_pairs:
-	key_value_pair
+statements:
+	statement
 	{
 		$$ = []*MapEntry{$1}
 	}
-	| key_value_pairs key_value_pair
+	| statements statement
 	{
 		$$ = append($1, $2)
 	}
-	| key_value_pairs COMMA key_value_pair
+	| statements COMMA statement
 	{
 		$$ = append($1, $3)
+	}
+	;
+
+statement:
+	key_value_pair
+	{
+		$$ = $1
+	}
+	| placeholder_default
+	{
+		$$ = &MapEntry{Key: "", value: nil, location: yylex.(*Lexer).location()}
+	}
+	;
+
+placeholder_default:
+	DEFAULT_NAME EQUALS value
+	{
+		lexer := yylex.(*Lexer)
+		if lexer.defaults == nil {
+			lexer.defaults = make(map[string]*value)
+		}
+		if _, exists := lexer.defaults[$1]; exists {
+			yylex.Error(fmt.Sprintf("duplicate placeholder definition: %q", $1))
+			return 1
+		}
+		lexer.defaults[$1] = $3
 	}
 	;
 

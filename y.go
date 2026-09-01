@@ -36,18 +36,20 @@ type yySymType struct {
 const STRING = 57346
 const IDENT = 57347
 const PLACEHOLDER = 57348
-const INT64 = 57349
-const UINT64 = 57350
-const FLOAT64 = 57351
-const BOOL = 57352
-const DURATION = 57353
-const COLON = 57354
-const COMMA = 57355
-const LBRACE = 57356
-const RBRACE = 57357
-const LBRACKET = 57358
-const RBRACKET = 57359
-const DOT = 57360
+const DEFAULT_NAME = 57349
+const INT64 = 57350
+const UINT64 = 57351
+const FLOAT64 = 57352
+const BOOL = 57353
+const DURATION = 57354
+const COLON = 57355
+const COMMA = 57356
+const LBRACE = 57357
+const RBRACE = 57358
+const LBRACKET = 57359
+const RBRACKET = 57360
+const DOT = 57361
+const EQUALS = 57362
 
 var yyToknames = [...]string{
 	"$end",
@@ -56,6 +58,7 @@ var yyToknames = [...]string{
 	"STRING",
 	"IDENT",
 	"PLACEHOLDER",
+	"DEFAULT_NAME",
 	"INT64",
 	"UINT64",
 	"FLOAT64",
@@ -68,6 +71,7 @@ var yyToknames = [...]string{
 	"LBRACKET",
 	"RBRACKET",
 	"DOT",
+	"EQUALS",
 }
 
 var yyStatenames = [...]string{}
@@ -76,7 +80,7 @@ const yyEofCode = 1
 const yyErrCode = 2
 const yyInitialStackSize = 16
 
-//line parser.y:247
+//line parser.y:276
 
 // joinDottedKey joins dotted key parts with dots
 func joinDottedKey(dk *DottedKey) string {
@@ -250,60 +254,61 @@ var yyExca = [...]int8{
 
 const yyPrivate = 57344
 
-const yyLast = 76
+const yyLast = 87
 
 var yyAct = [...]int8{
-	15, 13, 3, 36, 12, 10, 16, 6, 22, 17,
-	18, 19, 20, 21, 14, 5, 23, 4, 24, 30,
-	31, 25, 8, 7, 2, 32, 28, 29, 9, 34,
-	26, 35, 37, 33, 1, 8, 7, 0, 39, 40,
-	16, 9, 22, 17, 18, 19, 20, 21, 0, 38,
-	23, 16, 24, 22, 17, 18, 19, 20, 21, 8,
-	7, 23, 0, 24, 0, 9, 8, 7, 0, 0,
-	27, 0, 9, 0, 0, 11,
+	19, 20, 4, 26, 16, 21, 22, 23, 24, 25,
+	17, 41, 27, 15, 28, 35, 5, 29, 9, 8,
+	20, 6, 26, 36, 21, 22, 23, 24, 25, 37,
+	33, 27, 2, 28, 39, 34, 30, 42, 31, 3,
+	1, 0, 13, 44, 45, 20, 0, 26, 0, 21,
+	22, 23, 24, 25, 18, 43, 27, 0, 28, 11,
+	10, 11, 10, 11, 10, 0, 12, 0, 12, 40,
+	12, 38, 0, 32, 11, 10, 0, 7, 0, 11,
+	10, 12, 7, 0, 14, 0, 12,
 }
 
 var yyPact = [...]int16{
-	31, -32768, 62, -32768, -8, -17, -32768, -32768, -32768, -32768,
-	-32768, 31, 47, 31, -32768, -32768, -32768, -32768, -32768, -32768,
-	-32768, -32768, -32768, 55, 2, -32768, 18, -32768, -32768, -14,
-	-32768, 36, -32768, -32768, -32768, 31, -32768, -32768, 47, -32768,
-	-32768,
+	75, -32768, 70, -32768, -32768, -32768, 0, -16, -9, -32768,
+	-32768, -32768, -32768, -32768, 75, 16, 16, 59, -32768, -32768,
+	-32768, -32768, -32768, -32768, -32768, -32768, -32768, 57, -3, -32768,
+	-32768, 55, -32768, -32768, -7, -32768, 41, -32768, -32768, -32768,
+	59, -32768, -32768, 16, -32768, -32768,
 }
 
 var yyPgo = [...]int8{
-	0, 34, 30, 0, 27, 24, 2, 20, 17, 15,
-	7,
+	0, 40, 38, 0, 35, 32, 2, 39, 23, 21,
+	19, 18, 16,
 }
 
 var yyR1 = [...]int8{
-	0, 1, 1, 5, 5, 5, 6, 8, 9, 9,
-	10, 10, 10, 3, 3, 3, 3, 3, 3, 3,
-	3, 3, 3, 3, 2, 2, 2, 4, 7, 7,
-	7,
+	0, 1, 1, 5, 5, 5, 7, 7, 12, 6,
+	9, 10, 10, 11, 11, 11, 3, 3, 3, 3,
+	3, 3, 3, 3, 3, 3, 3, 2, 2, 2,
+	4, 8, 8, 8,
 }
 
 var yyR2 = [...]int8{
-	0, 1, 0, 1, 2, 3, 3, 1, 1, 3,
-	1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-	3, 2, 3, 2, 1, 2, 3, 1, 1, 2,
-	3,
+	0, 1, 0, 1, 2, 3, 1, 1, 3, 3,
+	1, 1, 3, 1, 1, 1, 1, 1, 1, 1,
+	1, 1, 1, 3, 2, 3, 2, 1, 2, 3,
+	1, 1, 2, 3,
 }
 
 var yyChk = [...]int16{
-	-32768, -1, -5, -6, -8, -9, -10, 5, 4, 10,
-	-6, 13, 12, 18, -6, -3, 4, 7, 8, 9,
-	10, 11, 6, 14, 16, -10, -2, 15, -6, -4,
-	17, -7, -3, 15, -6, 13, 17, -3, 13, -6,
-	-3,
+	-32768, -1, -5, -7, -6, -12, -9, 7, -10, -11,
+	5, 4, 11, -7, 14, 13, 20, 19, -7, -3,
+	4, 8, 9, 10, 11, 12, 6, 15, 17, -3,
+	-11, -2, 16, -6, -4, 18, -8, -3, 16, -6,
+	14, 18, -3, 14, -6, -3,
 }
 
 var yyDef = [...]int8{
-	2, -2, 1, 3, 0, 7, 8, 10, 11, 12,
-	4, 0, 0, 0, 5, 6, 13, 14, 15, 16,
-	17, 18, 19, 0, 0, 9, 0, 21, 24, 0,
-	23, 27, 28, 20, 25, 0, 22, 29, 0, 26,
-	30,
+	2, -2, 1, 3, 6, 7, 0, 0, 10, 11,
+	13, 14, 15, 4, 0, 0, 0, 0, 5, 9,
+	16, 17, 18, 19, 20, 21, 22, 0, 0, 8,
+	12, 0, 24, 27, 0, 26, 30, 31, 23, 28,
+	0, 25, 32, 0, 29, 33,
 }
 
 var yyTok1 = [...]int8{
@@ -312,7 +317,7 @@ var yyTok1 = [...]int8{
 
 var yyTok2 = [...]int8{
 	2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
-	12, 13, 14, 15, 16, 17, 18,
+	12, 13, 14, 15, 16, 17, 18, 19, 20,
 }
 
 var yyTok3 = [...]int8{
@@ -662,6 +667,9 @@ yydefault:
 		{
 			m := newMap()
 			for _, entry := range yyDollar[1].entries {
+				if entry.value == nil {
+					continue
+				}
 				if err := setDottedKey(m, entry.Key, entry.value, entry.location); err != nil {
 					yylex.Error(err.Error())
 					return 1
@@ -672,32 +680,58 @@ yydefault:
 		}
 	case 2:
 		yyDollar = yyS[yypt-0 : yypt+1]
-//line parser.y:68
+//line parser.y:71
 		{
 			yylex.(*Lexer).result = newMap()
 			yyVAL.mapVal = newMap()
 		}
 	case 3:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:76
+//line parser.y:79
 		{
 			yyVAL.entries = []*MapEntry{yyDollar[1].entry}
 		}
 	case 4:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line parser.y:80
+//line parser.y:83
 		{
 			yyVAL.entries = append(yyDollar[1].entries, yyDollar[2].entry)
 		}
 	case 5:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line parser.y:84
+//line parser.y:87
 		{
 			yyVAL.entries = append(yyDollar[1].entries, yyDollar[3].entry)
 		}
 	case 6:
+		yyDollar = yyS[yypt-1 : yypt+1]
+//line parser.y:94
+		{
+			yyVAL.entry = yyDollar[1].entry
+		}
+	case 7:
+		yyDollar = yyS[yypt-1 : yypt+1]
+//line parser.y:98
+		{
+			yyVAL.entry = &MapEntry{Key: "", value: nil, location: yylex.(*Lexer).location()}
+		}
+	case 8:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line parser.y:91
+//line parser.y:105
+		{
+			lexer := yylex.(*Lexer)
+			if lexer.defaults == nil {
+				lexer.defaults = make(map[string]*value)
+			}
+			if _, exists := lexer.defaults[yyDollar[1].str]; exists {
+				yylex.Error(fmt.Sprintf("duplicate placeholder definition: %q", yyDollar[1].str))
+				return 1
+			}
+			lexer.defaults[yyDollar[1].str] = yyDollar[3].val
+		}
+	case 9:
+		yyDollar = yyS[yypt-3 : yypt+1]
+//line parser.y:120
 		{
 			yyVAL.entry = &MapEntry{
 				Key:      joinDottedKey(yyDollar[1].dottedKey),
@@ -705,42 +739,42 @@ yydefault:
 				location: yyDollar[1].dottedKey.Location,
 			}
 		}
-	case 7:
+	case 10:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:102
+//line parser.y:131
 		{
 			yyVAL.dottedKey = &DottedKey{
 				Parts:    yyDollar[1].keyParts,
 				Location: yylex.(*Lexer).location(),
 			}
 		}
-	case 8:
+	case 11:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:112
+//line parser.y:141
 		{
 			yyVAL.keyParts = []string{yyDollar[1].str}
 		}
-	case 9:
+	case 12:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line parser.y:116
+//line parser.y:145
 		{
 			yyVAL.keyParts = append(yyDollar[1].keyParts, yyDollar[3].str)
 		}
-	case 10:
+	case 13:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:123
+//line parser.y:152
 		{
 			yyVAL.str = yyDollar[1].str
 		}
-	case 11:
+	case 14:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:127
+//line parser.y:156
 		{
 			yyVAL.str = yyDollar[1].str
 		}
-	case 12:
+	case 15:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:131
+//line parser.y:160
 		{
 			if yyDollar[1].boolVal {
 				yyVAL.str = "true"
@@ -748,45 +782,45 @@ yydefault:
 				yyVAL.str = "false"
 			}
 		}
-	case 13:
+	case 16:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:142
+//line parser.y:171
 		{
 			yyVAL.val = newStringValue(yyDollar[1].str, yylex.(*Lexer).location())
 		}
-	case 14:
+	case 17:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:146
+//line parser.y:175
 		{
 			yyVAL.val = newInt64Value(yyDollar[1].int64Val, yylex.(*Lexer).location())
 		}
-	case 15:
+	case 18:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:150
+//line parser.y:179
 		{
 			yyVAL.val = newUint64Value(yyDollar[1].uint64Val, yylex.(*Lexer).location())
 		}
-	case 16:
+	case 19:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:154
+//line parser.y:183
 		{
 			yyVAL.val = newFloat64Value(yyDollar[1].float64Val, yylex.(*Lexer).location())
 		}
-	case 17:
+	case 20:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:158
+//line parser.y:187
 		{
 			yyVAL.val = newBoolValue(yyDollar[1].boolVal, yylex.(*Lexer).location())
 		}
-	case 18:
+	case 21:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:162
+//line parser.y:191
 		{
 			yyVAL.val = newDurationValue(yyDollar[1].durationVal, yylex.(*Lexer).location())
 		}
-	case 19:
+	case 22:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:166
+//line parser.y:195
 		{
 			lexer := yylex.(*Lexer)
 			v, err := lexer.resolvePlaceholder(yyDollar[1].str)
@@ -796,33 +830,33 @@ yydefault:
 			}
 			yyVAL.val = v
 		}
-	case 20:
+	case 23:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line parser.y:176
+//line parser.y:205
 		{
 			yyVAL.val = newMapValue(yyDollar[2].mapVal, yylex.(*Lexer).location())
 		}
-	case 21:
+	case 24:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line parser.y:180
+//line parser.y:209
 		{
 			yyVAL.val = newMapValue(newMap(), yylex.(*Lexer).location())
 		}
-	case 22:
+	case 25:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line parser.y:184
+//line parser.y:213
 		{
 			yyVAL.val = newListValue(yyDollar[2].listVal, yylex.(*Lexer).location())
 		}
-	case 23:
+	case 26:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line parser.y:188
+//line parser.y:217
 		{
 			yyVAL.val = newListValue(newList(), yylex.(*Lexer).location())
 		}
-	case 24:
+	case 27:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:195
+//line parser.y:224
 		{
 			m := newMap()
 			if err := setDottedKey(m, yyDollar[1].entry.Key, yyDollar[1].entry.value, yyDollar[1].entry.location); err != nil {
@@ -831,9 +865,9 @@ yydefault:
 			}
 			yyVAL.mapVal = m
 		}
-	case 25:
+	case 28:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line parser.y:204
+//line parser.y:233
 		{
 			if err := setDottedKey(yyDollar[1].mapVal, yyDollar[2].entry.Key, yyDollar[2].entry.value, yyDollar[2].entry.location); err != nil {
 				yylex.Error(err.Error())
@@ -841,9 +875,9 @@ yydefault:
 			}
 			yyVAL.mapVal = yyDollar[1].mapVal
 		}
-	case 26:
+	case 29:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line parser.y:212
+//line parser.y:241
 		{
 			if err := setDottedKey(yyDollar[1].mapVal, yyDollar[3].entry.Key, yyDollar[3].entry.value, yyDollar[3].entry.location); err != nil {
 				yylex.Error(err.Error())
@@ -851,9 +885,9 @@ yydefault:
 			}
 			yyVAL.mapVal = yyDollar[1].mapVal
 		}
-	case 27:
+	case 30:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:223
+//line parser.y:252
 		{
 			l := newList()
 			for _, item := range yyDollar[1].values {
@@ -861,21 +895,21 @@ yydefault:
 			}
 			yyVAL.listVal = l
 		}
-	case 28:
+	case 31:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:234
+//line parser.y:263
 		{
 			yyVAL.values = []*value{yyDollar[1].val}
 		}
-	case 29:
+	case 32:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line parser.y:238
+//line parser.y:267
 		{
 			yyVAL.values = append(yyDollar[1].values, yyDollar[2].val)
 		}
-	case 30:
+	case 33:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line parser.y:242
+//line parser.y:271
 		{
 			yyVAL.values = append(yyDollar[1].values, yyDollar[3].val)
 		}

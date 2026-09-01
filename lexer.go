@@ -18,6 +18,7 @@ type Lexer struct {
 	err      error
 	lastTok  int
 	resolver Resolver
+	defaults map[string]*value
 }
 
 // NewLexer creates a new Lexer
@@ -89,6 +90,31 @@ func (l *Lexer) skipWhitespace() {
 	}
 }
 
+// isWhitespaceOrComment reports whether the character at pos (skipping leading
+// whitespace) is '='. Used for lookahead to distinguish default placeholder
+// definitions from regular keys.
+func (l *Lexer) nextNonSpaceIsEquals() bool {
+	i := l.pos
+	for i < len(l.input) {
+		c := rune(l.input[i])
+		if c == ' ' || c == '\t' || c == '\r' {
+			i++
+			continue
+		}
+		if c == '\n' {
+			return false
+		}
+		if c == '#' {
+			for i < len(l.input) && rune(l.input[i]) != '\n' {
+				i++
+			}
+			continue
+		}
+		return c == '='
+	}
+	return false
+}
+
 // Lex returns the next token
 func (l *Lexer) Lex(lval *yySymType) int {
 	l.skipWhitespace()
@@ -129,6 +155,10 @@ func (l *Lexer) Lex(lval *yySymType) int {
 		l.advance()
 		l.lastTok = DOT
 		return DOT
+	case '=':
+		l.advance()
+		l.lastTok = EQUALS
+		return EQUALS
 	case '|':
 		return l.lexPipeString(lval)
 	case '$':
@@ -225,28 +255,39 @@ func (l *Lexer) lexPlaceholder(lval *yySymType) int {
 	return PLACEHOLDER
 }
 
-// resolvePlaceholder resolves a placeholder name to its value using the lexer's resolver.
-// It returns an error if the resolver is nil, or if it resolves to an unsupported type.
-// It returns nil if the placeholder is not found.
+// resolvePlaceholder resolves a placeholder name to its value.
+// It first checks the resolver (if present), then falls back to the defaults map.
+// If no value is found and no resolver is set, it returns an error.
+// If no value is found but a resolver is set, it returns nil (entry will be removed).
 func (l *Lexer) resolvePlaceholder(name string) (*value, error) {
+	// First check the resolver
+	if l.resolver != nil {
+		v, ok := l.resolver(name)
+		if ok {
+			val, err := newValueFromAny(v, l.location())
+			if err != nil {
+				return nil, &ParseError{
+					Message:  fmt.Sprintf("invalid value for placeholder %q: %v", name, err),
+					Location: l.location(),
+				}
+			}
+			return val, nil
+		}
+	}
+
+	// Check defaults defined in the file
+	if dv, ok := l.defaults[name]; ok {
+		return dv, nil
+	}
+
+	// No value found
 	if l.resolver == nil {
 		return nil, &ParseError{
 			Message:  fmt.Sprintf("unresolved placeholder: $(%s)", name),
 			Location: l.location(),
 		}
 	}
-	v, ok := l.resolver(name)
-	if !ok {
-		return nil, nil
-	}
-	val, err := newValueFromAny(v, l.location())
-	if err != nil {
-		return nil, &ParseError{
-			Message:  fmt.Sprintf("invalid value for placeholder %q: %v", name, err),
-			Location: l.location(),
-		}
-	}
-	return val, nil
+	return nil, nil
 }
 
 // lexString lexes a string literal
@@ -686,7 +727,9 @@ func getSizeMultiplier(suffix string) uint64 {
 	}
 }
 
-// lexIdent lexes an identifier or keyword
+// lexIdent lexes an identifier or keyword. If the identifier is followed by '='
+// (after optional whitespace on the same line), it is returned as DEFAULT_NAME
+// to indicate a placeholder default definition.
 func (l *Lexer) lexIdent(lval *yySymType) int {
 	var sb strings.Builder
 	for {
@@ -710,6 +753,13 @@ func (l *Lexer) lexIdent(lval *yySymType) int {
 		lval.boolVal = false
 		l.lastTok = BOOL
 		return BOOL
+	}
+
+	// If the identifier is followed by '=', it's a default placeholder name
+	if l.nextNonSpaceIsEquals() {
+		lval.str = ident
+		l.lastTok = DEFAULT_NAME
+		return DEFAULT_NAME
 	}
 
 	lval.str = ident
