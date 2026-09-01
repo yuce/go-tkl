@@ -22,7 +22,10 @@ func run() error {
 		if err != nil {
 			return fmt.Errorf("reading: %w", err)
 		}
-		if err := tickle.Parse(b, m); err != nil {
+		err = tickle.ParseWithResolver(b, m, func(name string) (value any, ok bool) {
+			return "", false
+		})
+		if err != nil {
 			return fmt.Errorf("parsing '%s': %w", path, err)
 		}
 	}
