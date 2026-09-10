@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Lexer tokenizes Tickle configuration input
@@ -36,29 +37,37 @@ func (l *Lexer) location() Location {
 	return Location{Line: l.line, Column: l.col}
 }
 
-// peek returns the current character without advancing
+// peek returns the current character without advancing.
+// The input is decoded as UTF-8, so multi-byte characters are returned as
+// single runes.
 func (l *Lexer) peek() rune {
 	if l.pos >= len(l.input) {
 		return 0
 	}
-	return rune(l.input[l.pos])
+	r, _ := utf8.DecodeRuneInString(l.input[l.pos:])
+	return r
 }
 
-// peekN returns the character at pos+n without advancing
+// peekN returns the character n bytes ahead of the current position without
+// advancing. Used only for ASCII lookahead (the byte offset is meaningful for
+// the few bytes we look ahead).
 func (l *Lexer) peekN(n int) rune {
 	if l.pos+n >= len(l.input) {
 		return 0
 	}
-	return rune(l.input[l.pos+n])
+	r, _ := utf8.DecodeRuneInString(l.input[l.pos+n:])
+	return r
 }
 
-// advance moves to the next character
+// advance moves to the next character and returns it. The position advances by
+// the full width of the decoded rune, so multi-byte UTF-8 characters are
+// consumed as a single unit.
 func (l *Lexer) advance() rune {
 	if l.pos >= len(l.input) {
 		return 0
 	}
-	r := rune(l.input[l.pos])
-	l.pos++
+	r, w := utf8.DecodeRuneInString(l.input[l.pos:])
+	l.pos += w
 	if r == '\n' {
 		l.line++
 		l.col = 1
@@ -96,7 +105,7 @@ func (l *Lexer) skipWhitespace() {
 func (l *Lexer) nextNonSpaceIsEquals() bool {
 	i := l.pos
 	for i < len(l.input) {
-		c := rune(l.input[i])
+		c := l.input[i]
 		if c == ' ' || c == '\t' || c == '\r' {
 			i++
 			continue
@@ -105,7 +114,7 @@ func (l *Lexer) nextNonSpaceIsEquals() bool {
 			return false
 		}
 		if c == '#' {
-			for i < len(l.input) && rune(l.input[i]) != '\n' {
+			for i < len(l.input) && l.input[i] != '\n' {
 				i++
 			}
 			continue
@@ -183,11 +192,15 @@ func (l *Lexer) Lex(lval *yySymType) int {
 	}
 
 	// Numbers (including sign)
-	if unicode.IsDigit(r) || r == '+' || r == '-' {
+	if r == '+' || r == '-' {
+		return l.lexNumber(lval)
+	}
+	if isDigit(r) {
 		return l.lexNumber(lval)
 	}
 
-	// Identifiers and keywords
+	// Identifiers and keywords. Identifiers may contain any Unicode letter or
+	// digit, but must start with a letter or underscore.
 	if unicode.IsLetter(r) || r == '_' {
 		return l.lexIdent(lval)
 	}
@@ -391,15 +404,15 @@ func (l *Lexer) lexRawString(lval *yySymType) int {
 			indent += 4 // treat tab as 4 spaces
 		}
 
-		// Check if this line ends with ~~~
-		lineContentStart := l.pos
-		lineEnd := l.pos
+		// Find the end of the line, remembering where the content starts (after
+		// any indentation). Advancing by runes keeps multi-byte characters intact.
+		contentStart := l.pos
 		for l.peek() != 0 && l.peek() != '\n' {
-			lineEnd = l.pos + 1
 			l.advance()
 		}
+		lineEnd := l.pos
 
-		line := l.input[lineContentStart:lineEnd]
+		line := l.input[contentStart:lineEnd]
 		trimmedLine := strings.TrimRight(line, " \t\r")
 
 		if trimmedLine == "~~~" {
@@ -560,7 +573,7 @@ func (l *Lexer) lexNumber(lval *yySymType) int {
 			// Decimal unsigned
 			l.advance() // 0
 			l.advance() // d
-			for unicode.IsDigit(l.peek()) {
+			for isDigit(l.peek()) {
 				sb.WriteRune(l.advance())
 			}
 			val, err := strconv.ParseUint(sb.String(), 10, 64)
@@ -578,11 +591,11 @@ func (l *Lexer) lexNumber(lval *yySymType) int {
 	hasDecimal := false
 	for {
 		r := l.peek()
-		if unicode.IsDigit(r) {
+		if isDigit(r) {
 			sb.WriteRune(l.advance())
 		} else if r == '.' && !hasDecimal {
 			// Check if next char is a digit (not a key separator)
-			if unicode.IsDigit(l.peekN(1)) {
+			if isDigit(l.peekN(1)) {
 				hasDecimal = true
 				sb.WriteRune(l.advance())
 			} else {
@@ -651,11 +664,15 @@ func (l *Lexer) lexNumber(lval *yySymType) int {
 	return INT64
 }
 
-// readSuffix reads a potential suffix (kb, mb, gb, tb, pb, eb, ns, us, ms, s, m, h)
+// readSuffix reads a potential suffix (kb, mb, gb, tb, pb, eb, ns, us, ms, s, m, h).
+// It only consumes ASCII bytes and leaves the position untouched when there is no
+// matching suffix.
 func (l *Lexer) readSuffix() string {
+	rest := l.input[l.pos:]
+
 	// Check for two-letter suffixes first
-	if l.pos+1 < len(l.input) {
-		two := strings.ToLower(l.input[l.pos : l.pos+2])
+	if len(rest) >= 2 {
+		two := strings.ToLower(rest[:2])
 		switch two {
 		case "kb", "mb", "gb", "tb", "pb", "eb", "ns", "us", "ms":
 			l.advance()
@@ -665,8 +682,8 @@ func (l *Lexer) readSuffix() string {
 	}
 
 	// Check for single-letter suffixes
-	if l.pos < len(l.input) {
-		one := strings.ToLower(string(l.input[l.pos]))
+	if len(rest) >= 1 {
+		one := strings.ToLower(rest[:1])
 		switch one {
 		case "s", "m", "h":
 			l.advance()
@@ -742,6 +759,13 @@ func (l *Lexer) lexIdent(lval *yySymType) int {
 	}
 
 	ident := sb.String()
+	if ident == "" {
+		l.err = &ParseError{
+			Message:  fmt.Sprintf("unexpected character: %c", l.peek()),
+			Location: l.location(),
+		}
+		return 0
+	}
 
 	// Check for keywords
 	switch ident {
@@ -777,9 +801,17 @@ func isPlaceholderChar(r rune) bool {
 		r == ':'
 }
 
+// isDigit reports whether r is an ASCII digit. Unicode decimal digits (such as
+// Arabic-Indic or circled numbers) are deliberately excluded: they are not valid
+// in Tickle number literals, and treating them as digits would make it impossible
+// to use them in bare keys.
+func isDigit(r rune) bool {
+	return r >= '0' && r <= '9'
+}
+
 // isHexDigit checks if a rune is a hex digit
 func isHexDigit(r rune) bool {
-	return unicode.IsDigit(r) || (r >= 'a' && r <= 'f') || (r >= 'A' && r <= 'F')
+	return isDigit(r) || (r >= 'a' && r <= 'f') || (r >= 'A' && r <= 'F')
 }
 
 // isOctalDigit checks if a rune is an octal digit

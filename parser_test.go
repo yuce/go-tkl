@@ -501,6 +501,377 @@ And this is line 2.Continued line.
 	}
 }
 
+func TestUnicode(t *testing.T) {
+	input := `
+		"Türkçe": | Ağacın dalında birşey asılı.
+`
+	m := mustParse(t, input)
+	expected := `Ağacın dalında birşey asılı.`
+	got := m["Türkçe"]
+	if m["Türkçe"] != expected {
+		t.Errorf("expected:\n%q\n\ngot:\n%q", expected, got)
+	}
+}
+
+// TestUnicodeDoubleQuotedStrings checks that multi-byte UTF-8 characters are
+// preserved inside double-quoted strings, including next to escape sequences.
+func TestUnicodeDoubleQuotedStrings(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		key      string
+		expected any
+	}{
+		{
+			name:     "turkish",
+			input:    `key: "Ağacın dalında birşey asılı."`,
+			key:      "key",
+			expected: "Ağacın dalında birşey asılı.",
+		},
+		{
+			name:     "cyrillic",
+			input:    `key: "Привет, мир!"`,
+			key:      "key",
+			expected: "Привет, мир!",
+		},
+		{
+			name:     "greek",
+			input:    `key: "Καλημέρα κόσμε"`,
+			key:      "key",
+			expected: "Καλημέρα κόσμε",
+		},
+		{
+			name:     "chinese",
+			input:    `key: "你好，世界"`,
+			key:      "key",
+			expected: "你好，世界",
+		},
+		{
+			name:     "japanese",
+			input:    `key: "こんにちは世界"`,
+			key:      "key",
+			expected: "こんにちは世界",
+		},
+		{
+			name:     "arabic rtl",
+			input:    `key: "مرحبا بالعالم"`,
+			key:      "key",
+			expected: "مرحبا بالعالم",
+		},
+		{
+			name:     "hebrew",
+			input:    `key: "שלום עולם"`,
+			key:      "key",
+			expected: "שלום עולם",
+		},
+		{
+			name:     "thai",
+			input:    `key: "สวัสดีชาวโลก"`,
+			key:      "key",
+			expected: "สวัสดีชาวโลก",
+		},
+		{
+			name:     "emoji 4 byte",
+			input:    `key: "Hello 🌍🚀😀"`,
+			key:      "key",
+			expected: "Hello 🌍🚀😀",
+		},
+		{
+			name:     "combining diacritics",
+			input:    "key: \"e\u0301ngi\u0306lizce\"",
+			key:      "key",
+			expected: "e\u0301ngi\u0306lizce",
+		},
+		{
+			name:     "escapes mixed with unicode",
+			input:    "key: \"ç\\ttas\\nbö\\\"\\tcek\"",
+			key:      "key",
+			expected: "ç\ttas\nbö\"\tcek",
+		},
+		{
+			name:     "single quoted unicode",
+			input:    `key: 'İstanbul\'da yaşıyorum'`,
+			key:      "key",
+			expected: "İstanbul'da yaşıyorum",
+		},
+		{
+			name:     "unicode only",
+			input:    `key: "Ω≈ç√∫˜µ≤≥÷"`,
+			key:      "key",
+			expected: "Ω≈ç√∫˜µ≤≥÷",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := mustParse(t, tt.input)
+			if m[tt.key] != tt.expected {
+				t.Errorf("input %s: expected %q, got %q", tt.input, tt.expected, m[tt.key])
+			}
+		})
+	}
+}
+
+// TestUnicodeKeys checks that non-ASCII characters are accepted in keys, both
+// bare and quoted.
+func TestUnicodeKeys(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		expected map[string]any
+	}{
+		{
+			name:     "bare turkish key",
+			input:    `ağaç: "tree"`,
+			expected: map[string]any{"ağaç": "tree"},
+		},
+		{
+			name:     "bare cyrillic key",
+			input:    `дом: 42`,
+			expected: map[string]any{"дом": int64(42)},
+		},
+		{
+			name:     "bare greek key",
+			input:    `βήτα: true`,
+			expected: map[string]any{"βήτα": true},
+		},
+		{
+			name:     "quoted key",
+			input:    `"Türkçe": | birşey`,
+			expected: map[string]any{"Türkçe": "birşey"},
+		},
+		{
+			name:     "key with digit and underscore",
+			input:    `café_2: 3.5`,
+			expected: map[string]any{"café_2": 3.5},
+		},
+		{
+			name:     "dotted unicode key",
+			input:    `meyve.elma.kırmızı: "apple"`,
+			expected: map[string]any{"meyve": map[string]any{"elma": map[string]any{"kırmızı": "apple"}}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := mustParse(t, tt.input)
+			if !Equal(tt.expected, m) {
+				t.Errorf("input %s: expected %#v, got %#v", tt.input, tt.expected, m)
+			}
+		})
+	}
+}
+
+// TestUnicodePipeString checks that pipe strings keep their content verbatim,
+// even when it contains characters that look like syntax (#, ", $(...)).
+func TestUnicodePipeString(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		expected string
+	}{
+		{
+			name:     "turkish with punctuation",
+			input:    `cmd: | IıĞğÜüÖöŞşÇç — “Türk”`,
+			expected: `IıĞğÜüÖöŞşÇç — “Türk”`,
+		},
+		{
+			name:     "hash is not a comment",
+			input:    `cmd: | grep -i "önemli#" dosya.txt # this is part of the value`,
+			expected: `grep -i "önemli#" dosya.txt # this is part of the value`,
+		},
+		{
+			name:     "placeholder syntax is literal",
+			input:    `cmd: | echo $(DEĞER)`,
+			expected: `echo $(DEĞER)`,
+		},
+		{
+			name:     "pipe character",
+			input:    `cmd: | sed 's/ç/s/' | tr 'A-Z' 'a-z'`,
+			expected: `sed 's/ç/s/' | tr 'A-Z' 'a-z'`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := mustParse(t, tt.input)
+			if m["cmd"] != tt.expected {
+				t.Errorf("input %s: expected %q, got %q", tt.input, tt.expected, m["cmd"])
+			}
+		})
+	}
+}
+
+// TestUnicodeComments checks that comments containing multi-byte characters are
+// skipped without corrupting neighbouring entries.
+func TestUnicodeComments(t *testing.T) {
+	input := `# Türkçe açıklama: ağaç, şey, ğüpsilon
+anahtar: "değer"  # satır içi yorum: ççııöü
+"—": "tire"
+`
+
+	m := mustParse(t, input)
+	if m["anahtar"] != "değer" {
+		t.Errorf("expected %q, got %q", "değer", m["anahtar"])
+	}
+	if m["—"] != "tire" {
+		t.Errorf("expected %q, got %q", "tire", m["—"])
+	}
+}
+
+// TestUnicodeRawStringBlock checks raw string blocks containing multi-byte
+// characters, including indentation made of wide runes.
+func TestUnicodeRawStringBlock(t *testing.T) {
+	input := `şiir:
+    ~~~
+    Bir ağacın dalında
+        birşey asılı
+    rüzgâr esince ♪
+    ~~~`
+
+	m := mustParse(t, input)
+	expected := `Bir ağacın dalında
+    birşey asılı
+rüzgâr esince ♪
+`
+	if m["şiir"] != expected {
+		t.Errorf("expected:\n%q\n\ngot:\n%q", expected, m["şiir"])
+	}
+}
+
+// TestUnicodeLists checks lists whose items contain multi-byte characters.
+func TestUnicodeLists(t *testing.T) {
+	input := `şehirler: ["İstanbul", "Ankara", "İzmir"]
+sayılar: [1, 2, 3]
+karışık: [
+    "Ελληνικά"
+    "עברית"
+    "日本語"
+    42
+]`
+
+	m := mustParse(t, input)
+
+	cities, ok := m["şehirler"].([]any)
+	if !ok {
+		t.Fatalf("expected list, got %T", m["şehirler"])
+	}
+	expectedCities := []any{"İstanbul", "Ankara", "İzmir"}
+	if !reflect.DeepEqual(cities, expectedCities) {
+		t.Errorf("expected %#v, got %#v", expectedCities, cities)
+	}
+
+	mixed, ok := m["karışık"].([]any)
+	if !ok {
+		t.Fatalf("expected list, got %T", m["karışık"])
+	}
+	expectedMixed := []any{"Ελληνικά", "עברית", "日本語", int64(42)}
+	if !reflect.DeepEqual(mixed, expectedMixed) {
+		t.Errorf("expected %#v, got %#v", expectedMixed, mixed)
+	}
+}
+
+// TestUnicodeInlineMap checks nested inline maps with unicode keys and values.
+func TestUnicodeInlineMap(t *testing.T) {
+	input := `ülke: { ad: "Türkiye", başkent: "Ankara", nüfus: 0d85000000 }`
+
+	m := mustParse(t, input)
+	expected := map[string]any{
+		"ülke": map[string]any{
+			"ad":      "Türkiye",
+			"başkent": "Ankara",
+			"nüfus":   uint64(85000000),
+		},
+	}
+	if !Equal(expected, m) {
+		t.Errorf("expected %#v, got %#v", expected, m)
+	}
+}
+
+// TestUnicodeErrorLocation checks that error locations count columns in runes,
+// not bytes, when the offending token follows non-ASCII text.
+func TestUnicodeErrorLocation(t *testing.T) {
+	// "ключ" is 4 runes (8 bytes) long, so the offending character after the
+	// ':' sits at column 7.
+	input := "ключ: ①"
+
+	m := make(map[string]any)
+	err := tickle.Parse([]byte(input), m)
+	if err == nil {
+		t.Fatal("expected an error for the invalid value")
+	}
+	pe, ok := errors.AsType[*tickle.ParseError](err)
+	if !ok {
+		t.Fatalf("expected *tickle.ParseError, got %T: %v", err, err)
+	}
+	if pe.Location.Line != 1 || pe.Location.Column != 7 {
+		t.Errorf("expected location 1:7, got %d:%d (%v)", pe.Location.Line, pe.Location.Column, pe.Message)
+	}
+}
+
+// TestUnicodeUnexpectedCharacter checks that a character which cannot start a
+// token is reported at the right column, even when it follows non-ASCII text.
+func TestUnicodeUnexpectedCharacter(t *testing.T) {
+	// "key: " is 5 runes, so '@' sits at column 6.
+	input := `key: @`
+
+	m := make(map[string]any)
+	err := tickle.Parse([]byte(input), m)
+	if err == nil {
+		t.Fatal("expected an error for the invalid value")
+	}
+	pe, ok := errors.AsType[*tickle.ParseError](err)
+	if !ok {
+		t.Fatalf("expected *tickle.ParseError, got %T: %v", err, err)
+	}
+	if pe.Location.Line != 1 || pe.Location.Column != 6 {
+		t.Errorf("expected location 1:6, got %d:%d (%v)", pe.Location.Line, pe.Location.Column, pe.Message)
+	}
+}
+
+// TestUnicodeUnterminatedString checks that an unterminated string containing
+// multi-byte characters is reported at the location where scanning stopped,
+// counted in runes rather than bytes.
+func TestUnicodeUnterminatedString(t *testing.T) {
+	// "ключ: " is 6 runes and the value has 5 runes, so the error is reported
+	// just past the end of the string, at column 12 (not byte offset 18).
+	input := "ключ: \"Ağaç"
+
+	m := make(map[string]any)
+	err := tickle.Parse([]byte(input), m)
+	if err == nil {
+		t.Fatal("expected an error for the unterminated string")
+	}
+	pe, ok := errors.AsType[*tickle.ParseError](err)
+	if !ok {
+		t.Fatalf("expected *tickle.ParseError, got %T: %v", err, err)
+	}
+	if pe.Location.Line != 1 || pe.Location.Column != 12 {
+		t.Errorf("expected location 1:12, got %d:%d (%v)", pe.Location.Line, pe.Location.Column, pe.Message)
+	}
+}
+
+// TestMarshalUnicode checks that Marshal quotes keys which are not plain
+// identifiers, so that round-tripping preserves them exactly.
+func TestMarshalUnicode(t *testing.T) {
+	data := map[string]any{
+		"Türkçe":    "Ağacın dalında birşey asılı.",
+		"ağaç":      "tree",
+		"日本語":       []any{"こんにちは", "さようなら"},
+		"plain_key": true,
+	}
+
+	out, err := tickle.Marshal(data)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	m := mustParse(t, out)
+	if !Equal(data, m) {
+		t.Errorf("round trip failed:\nmarshalled:\n%s\nexpected %#v\ngot %#v", out, data, m)
+	}
+}
+
 func Equal(a, b any) bool {
 	if a == nil {
 		return b == nil
