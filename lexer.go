@@ -1,6 +1,7 @@
 package tickle
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -11,24 +12,28 @@ import (
 
 // Lexer tokenizes Tickle configuration input
 type Lexer struct {
-	input    string
-	pos      int
-	line     int
-	col      int
-	result   *Map
-	err      error
-	lastTok  int
-	resolver Resolver
-	defaults map[string]*value
+	input          string
+	pos            int
+	line           int
+	col            int
+	result         *Map
+	root           *Map
+	err            error
+	lastTok        int
+	resolver       Resolver
+	defaults       map[string]*value
+	pendingFormats []*value
 }
 
 // NewLexer creates a new Lexer
 func NewLexer(input string) *Lexer {
+	root := newMap()
 	return &Lexer{
 		input: input,
 		pos:   0,
 		line:  1,
 		col:   1,
+		root:  root,
 	}
 }
 
@@ -199,10 +204,10 @@ func (l *Lexer) Lex(lval *yySymType) int {
 		return l.lexNumber(lval)
 	}
 
-	// Identifiers and keywords. Identifiers may contain any Unicode letter or
-	// digit, but must start with a letter or underscore.
+	// Identifiers, keywords and format strings. Identifiers may contain any
+	// Unicode letter or digit, but must start with a letter or underscore.
 	if unicode.IsLetter(r) || r == '_' {
-		return l.lexIdent(lval)
+		return l.lexIdentOrFormat(lval)
 	}
 
 	l.err = &ParseError{
@@ -210,6 +215,298 @@ func (l *Lexer) Lex(lval *yySymType) int {
 		Location: l.location(),
 	}
 	return 0
+}
+
+// lexIdentOrFormat dispatches between a plain identifier and a format string. The
+// ASCII letter "f" is special: when immediately followed by a string introducer
+// (a quote, '|' or "~~~") it starts a format string, as in f"Greetings $(name)",
+// f| api_$(key) or f~~~ ... ~~~. In every other position it behaves like any
+// other identifier character, so keys such as "file" - or "f" itself - still
+// parse.
+func (l *Lexer) lexIdentOrFormat(lval *yySymType) int {
+	if l.peek() == 'f' && l.isFormatIntroducer(1) {
+		return l.lexFormatString(lval)
+	}
+	return l.lexIdent(lval)
+}
+
+// isFormatIntroducer reports whether the input beginning at offset bytes from the
+// current position introduces a string literal (a quoted string, a pipe string or
+// a raw string block), which turns a preceding "f" into a format string prefix.
+func (l *Lexer) isFormatIntroducer(offset int) bool {
+	r := l.peekN(offset)
+	if r == '"' || r == '\'' || r == '|' {
+		return true
+	}
+	return r == '~' && l.peekN(offset+1) == '~' && l.peekN(offset+2) == '~'
+}
+
+// lexFormatString lexes a format string: an "f"/"F" prefix followed by a quoted
+// string, a pipe string or a raw string block. Placeholder references of the
+// form $(NAME) inside the literal text are recognised and returned as a FORMAT
+// token whose parts are stored in lval.fmt.
+func (l *Lexer) lexFormatString(lval *yySymType) int {
+	startLoc := l.location()
+	l.advance() // consume f / F
+
+	var (
+		parts []formatPart
+		err   error
+	)
+
+	switch r := l.peek(); {
+	case r == '"' || r == '\'':
+		parts, err = l.scanQuoted(r)
+	case r == '|':
+		l.advance() // consume |
+		parts = l.scanPipe()
+	default:
+		parts, err = l.scanRawBlock()
+	}
+
+	if err != nil {
+		l.err = err
+		return 0
+	}
+
+	if !hasPlaceholderParts(parts) {
+		l.err = &ParseError{
+			Message:  "format string contains no placeholder",
+			Location: startLoc,
+		}
+		return 0
+	}
+
+	lval.fmtloc = formatToken{fs: &formatString{parts: parts}, loc: startLoc}
+	l.lastTok = FORMAT
+	return FORMAT
+}
+
+// hasPlaceholderParts reports whether parts contains at least one placeholder.
+func hasPlaceholderParts(parts []formatPart) bool {
+	for _, p := range parts {
+		if p.kind == partPlaceholder {
+			return true
+		}
+	}
+	return false
+}
+
+// appendText adds literal text to parts, merging it with a preceding text part.
+func appendText(parts []formatPart, text string) []formatPart {
+	if text == "" {
+		return parts
+	}
+	if n := len(parts); n > 0 && parts[n-1].kind == partText {
+		parts[n-1].text += text
+		return parts
+	}
+	return append(parts, formatPart{kind: partText, text: text})
+}
+
+// scanPlaceholder reads a "$(name)" reference starting at the current position,
+// which must be '$'.
+func (l *Lexer) scanPlaceholder() (string, error) {
+	startLoc := l.location()
+	l.advance() // consume $
+	if l.peek() != '(' {
+		return "", &ParseError{
+			Message:  `expected "$(" in format string`,
+			Location: startLoc,
+		}
+	}
+	l.advance() // consume (
+
+	var sb strings.Builder
+	for {
+		r := l.peek()
+		if r == 0 || r == '\n' {
+			return "", &ParseError{Message: "unterminated placeholder", Location: startLoc}
+		}
+		if r == ')' {
+			l.advance() // consume )
+			break
+		}
+		if !isPlaceholderChar(r) {
+			return "", &ParseError{
+				Message:  fmt.Sprintf("invalid placeholder name: %c", r),
+				Location: l.location(),
+			}
+		}
+		sb.WriteRune(l.advance())
+	}
+
+	if sb.Len() == 0 {
+		return "", &ParseError{Message: "empty placeholder name", Location: startLoc}
+	}
+	return sb.String(), nil
+}
+
+// scanQuoted reads a quoted string body and splits it into format parts. The
+// opening quote has NOT been consumed yet; this function consumes it first.
+// Escapes are processed exactly as for plain strings; "\$(" escapes the dollar
+// sign so that it is not treated as a placeholder.
+func (l *Lexer) scanQuoted(quote rune) ([]formatPart, error) {
+	l.advance() // consume opening quote
+	var parts []formatPart
+	var sb strings.Builder
+
+	for {
+		r := l.peek()
+		if r == 0 {
+			return nil, &ParseError{Message: "unterminated string", Location: l.location()}
+		}
+		if r == '\n' {
+			return nil, &ParseError{
+				Message:  "string cannot span multiple lines",
+				Location: l.location(),
+			}
+		}
+		if r == quote {
+			l.advance() // consume closing quote
+			break
+		}
+		if r == '$' && l.peekN(1) == '(' {
+			name, err := l.scanPlaceholder()
+			if err != nil {
+				return nil, err
+			}
+			parts = appendText(parts, sb.String())
+			sb.Reset()
+			parts = append(parts, formatPart{kind: partPlaceholder, name: name})
+			continue
+		}
+		if r == '\\' {
+			l.advance() // consume backslash
+			escaped := l.advance()
+			if escaped == '$' && l.peek() == '(' {
+				// \$( is an escaped placeholder introducer: emit a literal "$("
+				l.advance()
+				sb.WriteString("$(")
+				continue
+			}
+			sb.WriteRune(unescapeRune(escaped))
+			continue
+		}
+		sb.WriteRune(l.advance())
+	}
+
+	parts = appendText(parts, sb.String())
+	return parts, nil
+}
+
+// unescapeRune returns the character produced by a backslash escape.
+func unescapeRune(escaped rune) rune {
+	switch escaped {
+	case 'n':
+		return '\n'
+	case 't':
+		return '\t'
+	case 'r':
+		return '\r'
+	default:
+		// \\, \", \' and unknown escapes keep the character itself
+		return escaped
+	}
+}
+
+// scanPipe reads the rest of the line as a pipe-style format string. Leading
+// whitespace is skipped and the result is trimmed, just like a plain pipe
+// string. The '#' character does not start a comment here.
+func (l *Lexer) scanPipe() []formatPart {
+	var parts []formatPart
+	var sb strings.Builder
+
+	for {
+		r := l.peek()
+		if r == 0 || r == '\n' {
+			break
+		}
+		if r == '$' && l.peekN(1) == '(' {
+			name, err := l.scanPlaceholder()
+			if err != nil {
+				l.err = err
+				return nil
+			}
+			parts = appendText(parts, sb.String())
+			sb.Reset()
+			parts = append(parts, formatPart{kind: partPlaceholder, name: name})
+			continue
+		}
+		sb.WriteRune(l.advance())
+	}
+
+	parts = appendText(parts, sb.String())
+	return trimFormatParts(parts)
+}
+
+// trimFormatParts trims leading whitespace of the first text part and trailing
+// whitespace of the last text part, mirroring how pipe strings are trimmed.
+func trimFormatParts(parts []formatPart) []formatPart {
+	if len(parts) == 0 {
+		return parts
+	}
+	if parts[0].kind == partText {
+		parts[0].text = strings.TrimLeft(parts[0].text, " \t\r\n")
+	}
+	if n := len(parts) - 1; parts[n].kind == partText {
+		parts[n].text = strings.TrimRight(parts[n].text, " \t\r\n")
+	}
+	return parts
+}
+
+// scanRawBlock reads a raw string block (the opening "~~~" has not been consumed
+// yet) and splits its content into format parts. Indentation stripping, tab
+// expansion and backslash continuations behave exactly as for plain raw string
+// blocks.
+func (l *Lexer) scanRawBlock() ([]formatPart, error) {
+	content, err := l.readRawBlock()
+	if err != nil {
+		return nil, err
+	}
+	return splitRawFormat(content)
+}
+
+// splitRawFormat turns the resolved content of a raw string block into format
+// parts, scanning for placeholder references. Backslashes are literal inside a
+// raw block, so "\$(" is not special here.
+func splitRawFormat(content string) ([]formatPart, error) {
+	var parts []formatPart
+	for len(content) > 0 {
+		i := strings.Index(content, "$(")
+		if i < 0 {
+			break
+		}
+		name, end, err := scanPlaceholderAt(content, i)
+		if err != nil {
+			return nil, err
+		}
+		parts = appendText(parts, content[:i])
+		parts = append(parts, formatPart{kind: partPlaceholder, name: name})
+		content = content[end:]
+	}
+	parts = appendText(parts, content)
+	return parts, nil
+}
+
+// scanPlaceholderAt reads a "$(name)" reference starting at index i of s and
+// returns the name together with the index just past the closing parenthesis.
+func scanPlaceholderAt(s string, i int) (name string, end int, err error) {
+	j := i + 2 // skip "$("
+	for ; j < len(s); j++ {
+		r, w := utf8.DecodeRuneInString(s[j:])
+		if r == ')' {
+			name := s[i+2 : j]
+			if name == "" {
+				return "", 0, errors.New("empty placeholder name")
+			}
+			return name, j + w, nil
+		}
+		if !isPlaceholderChar(r) {
+			return "", 0, fmt.Errorf("invalid placeholder name: %c", r)
+		}
+	}
+	return "", 0, errors.New("unterminated placeholder")
 }
 
 // lexPipeString lexes a pipe string (| ... to end of line)
@@ -359,6 +656,20 @@ func (l *Lexer) lexString(lval *yySymType, quote rune) int {
 
 // lexRawString lexes a raw string block (~~~...~~~)
 func (l *Lexer) lexRawString(lval *yySymType) int {
+	s, err := l.readRawBlock()
+	if err != nil {
+		l.err = err
+		return 0
+	}
+	lval.str = s
+	l.lastTok = STRING
+	return STRING
+}
+
+// readRawBlock consumes a raw string block starting at the current position
+// (which must be the opening "~~~") and returns its resolved content: leading
+// indentation stripped, tabs expanded and backslash continuations applied.
+func (l *Lexer) readRawBlock() (string, error) {
 	// Consume opening ~~~
 	l.advance() // ~
 	l.advance() // ~
@@ -367,11 +678,10 @@ func (l *Lexer) lexRawString(lval *yySymType) int {
 	// Skip to end of line
 	for l.peek() != 0 && l.peek() != '\n' {
 		if l.peek() != ' ' && l.peek() != '\t' && l.peek() != '\r' {
-			l.err = &ParseError{
+			return "", &ParseError{
 				Message:  "unexpected content after opening ~~~",
 				Location: l.location(),
 			}
-			return 0
 		}
 		l.advance()
 	}
@@ -385,11 +695,10 @@ func (l *Lexer) lexRawString(lval *yySymType) int {
 
 	for {
 		if l.pos >= len(l.input) {
-			l.err = &ParseError{
+			return "", &ParseError{
 				Message:  "unclosed raw string block",
 				Location: l.location(),
 			}
-			return 0
 		}
 
 		// Read current line
@@ -499,9 +808,7 @@ func (l *Lexer) lexRawString(lval *yySymType) int {
 		result.WriteRune('\n')
 	}
 
-	lval.str = result.String()
-	l.lastTok = STRING
-	return STRING
+	return result.String(), nil
 }
 
 // lexNumber lexes a number literal
