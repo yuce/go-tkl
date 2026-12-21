@@ -46,7 +46,7 @@ import (
 %type <val>       value default_value
 %type <listVal>   list_contents
 %type <entries>   statements
-%type <entry>     statement key_value_format
+%type <entry>     statement
 %type <keyEntry>  key_value_pair
 %type <values>    list_items
 %type <dottedKey> dotted_key
@@ -94,34 +94,9 @@ statement:
 		}
 		$$ = &MapEntry{location: $1.location}
 	}
-	| key_value_format
-	{
-		$$ = &MapEntry{location: yylex.(*Lexer).location()}
-	}
 	| placeholder_default
 	{
 		$$ = &MapEntry{location: yylex.(*Lexer).location()}
-	}
-	;
-
-// key_value_format is an entry whose value is a format string. The entry is
-// reserved in the tree immediately but rendered only after the whole file has
-// been parsed, so that default placeholder values defined further down are
-// visible to it.
-key_value_format:
-	dotted_key COLON FORMAT
-	{
-		lexer := yylex.(*Lexer)
-		slot := lexer.registerFormat($3.fs, $3.loc)
-		if err := validateKeyParts($1.Parts, $1.Location); err != nil {
-			yylex.Error(err.Error())
-			return 1
-		}
-		if err := setValueAt(lexer.root, $1.Parts, slot, $1.Location); err != nil {
-			yylex.Error(err.Error())
-			return 1
-		}
-		$$ = &MapEntry{location: lexer.location()}
 	}
 	;
 
