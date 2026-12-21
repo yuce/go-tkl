@@ -2,8 +2,8 @@
 def.go_flags: | -trimpath -ldflags='-s -w'
 
 task.all.dep: [
-    | generate
-    | tickle
+    | test
+    | tickle_format
 ]
 
 task.tickle_format.do: [
