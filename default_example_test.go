@@ -1,10 +1,10 @@
-package tickle_test
+package tkl_test
 
 import (
 	"reflect"
 	"testing"
 
-	"codeberg.org/yuce/go-tickle"
+	"github.com/yuce/go-tkl"
 )
 
 // The example in SPEC_tickle.md, "Default Placeholder Values", is asserted
@@ -14,7 +14,7 @@ func TestSpecDefaultPlaceholderExample(t *testing.T) {
 	const src = "source = \"www\"\n\ncomponent: {\n    data_source: $(source)\n}\n"
 
 	out := make(map[string]any)
-	if err := tickle.Parse([]byte(src), out); err != nil {
+	if err := tkl.Parse([]byte(src), out); err != nil {
 		t.Fatalf("the spec example must parse, got %v", err)
 	}
 
@@ -41,7 +41,7 @@ func TestSpecDefaultPlaceholderExample(t *testing.T) {
 // it a string, so the substituted value keeps the string type.
 func TestSpecDefaultPlaceholderValueIsQuotedString(t *testing.T) {
 	out := make(map[string]any)
-	if err := tickle.Parse([]byte("v = \"www\"\nk: $(v)\n"), out); err != nil {
+	if err := tkl.Parse([]byte("v = \"www\"\nk: $(v)\n"), out); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	got, ok := out["k"].(string)
@@ -77,7 +77,7 @@ func TestSpecDefaultPlaceholderExampleInEitherOrder(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			out := make(map[string]any)
-			if err := tickle.Parse([]byte(tt.src), out); err != nil {
+			if err := tkl.Parse([]byte(tt.src), out); err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
 			comp, ok := out["component"].(map[string]any)

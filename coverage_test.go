@@ -1,19 +1,19 @@
-package tickle_test
+package tkl_test
 
 import (
 	"strings"
 	"testing"
 	"time"
 
-	"codeberg.org/yuce/go-tickle"
+	"github.com/yuce/go-tkl"
 )
 
 // --- ast.go coverage ---
 
 func TestParseErrorError(t *testing.T) {
-	err := &tickle.ParseError{
+	err := &tkl.ParseError{
 		Message:  "test error",
-		Location: tickle.Location{Line: 5, Column: 10},
+		Location: tkl.Location{Line: 5, Column: 10},
 	}
 	msg := err.Error()
 	if msg != "test error" {
@@ -22,9 +22,9 @@ func TestParseErrorError(t *testing.T) {
 }
 
 func TestTypeErrorError(t *testing.T) {
-	err := &tickle.TypeError{
+	err := &tkl.TypeError{
 		Key:      "mykey",
-		Location: tickle.Location{Line: 3, Column: 1},
+		Location: tkl.Location{Line: 3, Column: 1},
 	}
 	msg := err.Error()
 	expected := "type error: cannot change type of key 'mykey'"
@@ -34,9 +34,9 @@ func TestTypeErrorError(t *testing.T) {
 }
 
 func TestDuplicateKeyErrorError(t *testing.T) {
-	err := &tickle.DuplicateKeyError{
+	err := &tkl.DuplicateKeyError{
 		Key:      "dupkey",
-		Location: tickle.Location{Line: 7, Column: 2},
+		Location: tkl.Location{Line: 7, Column: 2},
 	}
 	msg := err.Error()
 	expected := "duplicate key: 'dupkey'"
@@ -50,7 +50,7 @@ func TestDuplicateKeyErrorError(t *testing.T) {
 func TestLexerUnexpectedCharacter(t *testing.T) {
 	input := `key: "value" @`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for unexpected character '@'")
 	}
@@ -59,7 +59,7 @@ func TestLexerUnexpectedCharacter(t *testing.T) {
 func TestLexerUnterminatedString(t *testing.T) {
 	input := `key: "unterminated`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for unterminated string")
 	}
@@ -129,7 +129,7 @@ func TestLexerRawStringUnexpectedContent(t *testing.T) {
     content
     ~~~`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for unexpected content after ~~~")
 	}
@@ -146,7 +146,7 @@ func TestLexerRawStringWhitespaceAfterOpening(t *testing.T) {
 func TestLexerHexInvalid(t *testing.T) {
 	input := `key: 0xGG`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for invalid hex number")
 	}
@@ -155,7 +155,7 @@ func TestLexerHexInvalid(t *testing.T) {
 func TestLexerBinaryInvalid(t *testing.T) {
 	input := `key: 0b2`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for invalid binary number")
 	}
@@ -164,7 +164,7 @@ func TestLexerBinaryInvalid(t *testing.T) {
 func TestLexerOctalInvalid(t *testing.T) {
 	input := `key: 0o8`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for invalid octal number")
 	}
@@ -173,7 +173,7 @@ func TestLexerOctalInvalid(t *testing.T) {
 func TestLexerDecimalUnsignedInvalid(t *testing.T) {
 	input := `key: 0dABC`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for invalid decimal unsigned number")
 	}
@@ -182,7 +182,7 @@ func TestLexerDecimalUnsignedInvalid(t *testing.T) {
 func TestLexerFloatInvalid(t *testing.T) {
 	input := `key: .`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for invalid float")
 	}
@@ -191,7 +191,7 @@ func TestLexerFloatInvalid(t *testing.T) {
 func TestLexerUnknownSuffix(t *testing.T) {
 	input := `key: 1xx`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for unknown suffix")
 	}
@@ -200,7 +200,7 @@ func TestLexerUnknownSuffix(t *testing.T) {
 func TestLexerIntegerOverflow(t *testing.T) {
 	input := `key: 99999999999999999999999999999`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for integer overflow")
 	}
@@ -209,7 +209,7 @@ func TestLexerIntegerOverflow(t *testing.T) {
 func TestLexerUintOverflowWithSuffix(t *testing.T) {
 	input := `key: 99999999999999999999999999999kb`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for uint overflow with suffix")
 	}
@@ -225,7 +225,7 @@ func TestLexerPositiveSign(t *testing.T) {
 func TestLexerDecimalPointNoDigit(t *testing.T) {
 	input := `key: 3.`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for trailing dot")
 	}
@@ -237,7 +237,7 @@ func TestSetDottedKeyDuplicateSameType(t *testing.T) {
 	input := `key: "value1"
 key: "value2"`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for duplicate key with same type")
 	}
@@ -247,7 +247,7 @@ func TestSetDottedKeyTypeErrorIntermediate(t *testing.T) {
 	input := `a: 1
 a.b: 2`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error when intermediate dotted key is not a map")
 	}
@@ -257,7 +257,7 @@ func TestSetDottedKeyTypeErrorFinal(t *testing.T) {
 	input := `a.b: 1
 a.b: "string"`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error when final dotted key changes type")
 	}
@@ -615,7 +615,7 @@ func TestParseListWithDottedKey(t *testing.T) {
     c.d: "value2"
 ]`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for dotted key inside list")
 	}
@@ -739,7 +739,7 @@ func TestMapGetNotFound(t *testing.T) {
 func TestLexerStringNewline(t *testing.T) {
 	input := "key: \"line1\nline2\""
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for string spanning multiple lines")
 	}
@@ -748,7 +748,7 @@ func TestLexerStringNewline(t *testing.T) {
 // lexer.go: lexString - an escape outside the specified set is an error
 func TestLexerUnknownEscape(t *testing.T) {
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(`key: "path\xto\xfile"`), m)
+	err := tkl.Parse([]byte(`key: "path\xto\xfile"`), m)
 	if err == nil {
 		t.Fatal("expected error for unknown escape sequence \\x")
 	}
@@ -761,7 +761,7 @@ func TestLexerUnknownEscape(t *testing.T) {
 func TestLexerExpectedNumber(t *testing.T) {
 	input := `key: -`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for number with no digits")
 	}
@@ -771,7 +771,7 @@ func TestLexerExpectedNumber(t *testing.T) {
 func TestLexerInvalidFloat(t *testing.T) {
 	input := `key: 1.2.3`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for invalid float")
 	}
@@ -781,7 +781,7 @@ func TestLexerInvalidFloat(t *testing.T) {
 func TestLexerInvalidNumberWithSuffix(t *testing.T) {
 	input := `key: abcmb`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for invalid number with suffix")
 	}
@@ -793,7 +793,7 @@ func TestGetSizeMultiplierDefault(t *testing.T) {
 	// This is tested via the unknown suffix error path
 	input := `key: 1zz`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for unknown size suffix")
 	}
@@ -804,7 +804,7 @@ func TestSetDottedKeySimpleTypeError(t *testing.T) {
 	input := `key: 1
 key: "string"`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for type change on simple key")
 	}
@@ -833,7 +833,7 @@ func TestSetDottedKeyFinalTypeError(t *testing.T) {
 	input := `a.b: "string"
 a.b: 1`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for type change on final dotted key")
 	}
@@ -866,7 +866,7 @@ func TestMergeMapTypeError(t *testing.T) {
 	input := `a: {b: 1}
 a: {b: "string"}`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for merge type mismatch")
 	}
@@ -877,7 +877,7 @@ func TestMergeMapDuplicateKeyError(t *testing.T) {
 	input := `a: {b: 1}
 a: {b: 2}`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for merge duplicate key")
 	}
@@ -911,7 +911,7 @@ func TestLexerRawStringUnclosedAtEOF(t *testing.T) {
     ~~~
     content`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for unclosed raw string at EOF")
 	}
@@ -921,7 +921,7 @@ func TestLexerRawStringUnclosedAtEOF(t *testing.T) {
 func TestLexerAdvanceEOF(t *testing.T) {
 	input := ``
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err != nil {
 		t.Errorf("unexpected error: %v", err)
 	}
@@ -953,7 +953,7 @@ func TestSetDottedKeyFinalKeyDuplicateNonMap(t *testing.T) {
 	input := `a.b: 1
 a.b: 2`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for duplicate dotted key with same non-map type")
 	}
@@ -965,7 +965,7 @@ func TestMergeMapElseBranchDuplicateNonMap(t *testing.T) {
 	input := `a: {b: 1}
 a: {b: 2}`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for duplicate non-map key during merge")
 	}

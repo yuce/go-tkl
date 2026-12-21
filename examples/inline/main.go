@@ -3,7 +3,7 @@ package main
 import (
 	"fmt"
 
-	"codeberg.org/yuce/go-tickle"
+	"github.com/yuce/go-tkl"
 )
 
 const inlineTickle = `
@@ -19,7 +19,7 @@ some_string_block: ~~~
 
 func main() {
 	m := map[string]any{}
-	if err := tickle.Parse([]byte(inlineTickle), m); err != nil {
+	if err := tkl.Parse([]byte(inlineTickle), m); err != nil {
 		panic(err)
 	}
 	fmt.Println("some_key1", m["some_key1"])

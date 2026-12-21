@@ -5,12 +5,12 @@
 To add the dependency:
 
 ```
-go get -u codeberg.org/yuce/go-tickle@latest
+go get -u github.com/yuce/go-tkl@latest
 ```
 
 To install `tickle_format`:
 ```
-go install odeberg.org/yuce/go-tickle/cmd/tickle_format@latest
+go install github.com/yuce/go-tkl/cmd/tickle_format@latest
 ```
 
 ## Development

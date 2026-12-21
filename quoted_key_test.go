@@ -1,18 +1,18 @@
-package tickle_test
+package tkl_test
 
 import (
 	"reflect"
 	"strings"
 	"testing"
 
-	"codeberg.org/yuce/go-tickle"
+	"github.com/yuce/go-tkl"
 )
 
 // parseQ parses input and fails the test if parsing reports an error.
 func parseQ(t *testing.T, input string) map[string]any {
 	t.Helper()
 	out := make(map[string]any)
-	if err := tickle.Parse([]byte(input), out); err != nil {
+	if err := tkl.Parse([]byte(input), out); err != nil {
 		t.Fatalf("unexpected error for %q: %v", input, err)
 	}
 	return out
@@ -138,7 +138,7 @@ a.b: 2`,
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			out := make(map[string]any)
-			err := tickle.Parse([]byte(tt.input), out)
+			err := tkl.Parse([]byte(tt.input), out)
 			if tt.expectedErr != "" {
 				if err == nil {
 					t.Fatalf("expected an error, got %#v", out)
@@ -163,7 +163,7 @@ a.b: 2`,
 func TestQuotedKeyWithDotFormatString(t *testing.T) {
 	t.Run("rendered into the single key", func(t *testing.T) {
 		out := make(map[string]any)
-		err := tickle.ParseWithResolver([]byte(`"a.b": f"$(v)"`), out, resolverFor("v"))
+		err := tkl.ParseWithResolver([]byte(`"a.b": f"$(v)"`), out, resolverFor("v"))
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -175,7 +175,7 @@ func TestQuotedKeyWithDotFormatString(t *testing.T) {
 
 	t.Run("a duplicate of a quoted key holding a dot", func(t *testing.T) {
 		out := make(map[string]any)
-		err := tickle.ParseWithResolver([]byte(`"a.b": 1
+		err := tkl.ParseWithResolver([]byte(`"a.b": 1
 "a.b": f"$(v)"`), out, resolverFor("v"))
 		if err == nil {
 			t.Fatalf("expected a duplicate key error, got %#v", out)
@@ -212,7 +212,7 @@ func TestEmptyKeyIsAnError(t *testing.T) {
 						t.Fatalf("parser panicked for %q: %v", tt.input, r)
 					}
 				}()
-				return tickle.Parse([]byte(tt.input), out)
+				return tkl.Parse([]byte(tt.input), out)
 			}()
 			if err == nil {
 				t.Fatalf("expected an empty key error for %q, got %#v", tt.input, out)
@@ -227,7 +227,7 @@ func TestEmptyKeyIsAnError(t *testing.T) {
 // An empty key is rejected the same way for a format string value.
 func TestEmptyKeyFormatStringIsAnError(t *testing.T) {
 	out := make(map[string]any)
-	err := tickle.ParseWithResolver([]byte(`"": f"$(v)"`), out, resolverFor("v"))
+	err := tkl.ParseWithResolver([]byte(`"": f"$(v)"`), out, resolverFor("v"))
 	if err == nil {
 		t.Fatalf("expected an empty key error, got %#v", out)
 	}

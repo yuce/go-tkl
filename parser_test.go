@@ -1,4 +1,4 @@
-package tickle_test
+package tkl_test
 
 import (
 	"errors"
@@ -8,20 +8,20 @@ import (
 	"testing"
 	"time"
 
-	"codeberg.org/yuce/go-tickle"
+	"github.com/yuce/go-tkl"
 )
 
 func mustParse(t *testing.T, input string) map[string]any {
 	t.Helper()
 	m := make(map[string]any)
-	if err := tickle.Parse([]byte(input), m); err != nil {
+	if err := tkl.Parse([]byte(input), m); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	return m
 }
 
 func TestParseNilOutput(t *testing.T) {
-	err := tickle.Parse([]byte(`key: "value"`), nil)
+	err := tkl.Parse([]byte(`key: "value"`), nil)
 	if err == nil {
 		t.Fatal("expected error for nil output map")
 	}
@@ -163,7 +163,7 @@ func TestParseSizeUnits(t *testing.T) {
 
 	for _, tt := range tests {
 		m := make(map[string]any)
-		if err := tickle.Parse([]byte(tt.input), m); err != nil {
+		if err := tkl.Parse([]byte(tt.input), m); err != nil {
 			t.Errorf("%s: unexpected error: %v", tt.input, err)
 			continue
 		}
@@ -188,7 +188,7 @@ func TestParseTimeUnits(t *testing.T) {
 
 	for _, tt := range tests {
 		m := make(map[string]any)
-		if err := tickle.Parse([]byte(tt.input), m); err != nil {
+		if err := tkl.Parse([]byte(tt.input), m); err != nil {
 			t.Errorf("%s: unexpected error: %v", tt.input, err)
 			continue
 		}
@@ -288,7 +288,7 @@ func TestParseDuplicateKeyError(t *testing.T) {
 	input := `key: 1
 key: 2`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for duplicate key")
 	}
@@ -298,7 +298,7 @@ func TestParseTypeChangeError(t *testing.T) {
 	input := `key: 1
 key.sub: 2`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for type change")
 	}
@@ -334,7 +334,7 @@ func TestParseUnclosedRawStringError(t *testing.T) {
     This is line 2.`
 
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for unclosed raw string block")
 	}
@@ -417,9 +417,9 @@ outer.inner2: "value2"`
 
 func TestUnmarshal1(t *testing.T) {
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(text1), m)
+	err := tkl.Parse([]byte(text1), m)
 	if err != nil {
-		if te, ok := errors.AsType[*tickle.ParseError](err); ok {
+		if te, ok := errors.AsType[*tkl.ParseError](err); ok {
 			lines := strings.Split(text1, "\n")
 			fmt.Println("error line:", lines[te.Location.Line-1])
 		}
@@ -796,13 +796,13 @@ func TestUnicodeErrorLocation(t *testing.T) {
 	input := "key: ①"
 
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected an error for the invalid value")
 	}
-	pe, ok := errors.AsType[*tickle.ParseError](err)
+	pe, ok := errors.AsType[*tkl.ParseError](err)
 	if !ok {
-		t.Fatalf("expected *tickle.ParseError, got %T: %v", err, err)
+		t.Fatalf("expected *tkl.ParseError, got %T: %v", err, err)
 	}
 	if pe.Location.Line != 1 || pe.Location.Column != 6 {
 		t.Errorf("expected location 1:6, got %d:%d (%v)", pe.Location.Line, pe.Location.Column, pe.Message)
@@ -816,13 +816,13 @@ func TestUnicodeUnexpectedCharacter(t *testing.T) {
 	input := `key: @`
 
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected an error for the invalid value")
 	}
-	pe, ok := errors.AsType[*tickle.ParseError](err)
+	pe, ok := errors.AsType[*tkl.ParseError](err)
 	if !ok {
-		t.Fatalf("expected *tickle.ParseError, got %T: %v", err, err)
+		t.Fatalf("expected *tkl.ParseError, got %T: %v", err, err)
 	}
 	if pe.Location.Line != 1 || pe.Location.Column != 6 {
 		t.Errorf("expected location 1:6, got %d:%d (%v)", pe.Location.Line, pe.Location.Column, pe.Message)
@@ -838,13 +838,13 @@ func TestUnicodeUnterminatedString(t *testing.T) {
 	input := "key: \"Ağaç"
 
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected an error for the unterminated string")
 	}
-	pe, ok := errors.AsType[*tickle.ParseError](err)
+	pe, ok := errors.AsType[*tkl.ParseError](err)
 	if !ok {
-		t.Fatalf("expected *tickle.ParseError, got %T: %v", err, err)
+		t.Fatalf("expected *tkl.ParseError, got %T: %v", err, err)
 	}
 	if pe.Location.Line != 1 || pe.Location.Column != 11 {
 		t.Errorf("expected location 1:11, got %d:%d (%v)", pe.Location.Line, pe.Location.Column, pe.Message)
@@ -861,7 +861,7 @@ func TestMarshalUnicode(t *testing.T) {
 		"plain_key": true,
 	}
 
-	out, err := tickle.Marshal(data)
+	out, err := tkl.Marshal(data)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

@@ -1,10 +1,10 @@
-package tickle_test
+package tkl_test
 
 import (
 	"strings"
 	"testing"
 
-	"codeberg.org/yuce/go-tickle"
+	"github.com/yuce/go-tkl"
 )
 
 // TestSpecFormatStringPrefixIsLowercase asserts the spec rule that only the
@@ -18,7 +18,7 @@ func TestSpecFormatStringPrefixIsLowercase(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := make(map[string]any)
-			if err := tickle.Parse([]byte(tc.input), m); err == nil {
+			if err := tkl.Parse([]byte(tc.input), m); err == nil {
 				t.Errorf("expected an error for %q, got none (output: %#v)", tc.input, m)
 			}
 		})
@@ -39,7 +39,7 @@ func TestSpecFIsStillABareKey(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := make(map[string]any)
-			if err := tickle.Parse([]byte(tc.input), m); err != nil {
+			if err := tkl.Parse([]byte(tc.input), m); err != nil {
 				t.Fatalf("unexpected error for %q: %v", tc.input, err)
 			}
 			if !equalMaps(m, tc.want) {
@@ -60,7 +60,7 @@ func TestSpecFormatStringNeedsPlaceholder(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := make(map[string]any)
-			err := tickle.Parse([]byte(tc.input), m)
+			err := tkl.Parse([]byte(tc.input), m)
 			if err == nil {
 				t.Fatalf("expected an error for %q, got none (output: %#v)", tc.input, m)
 			}
@@ -80,7 +80,7 @@ func TestSpecQuotedFormatEscape(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := make(map[string]any)
-			if err := tickle.Parse([]byte(tc.input), m); err != nil {
+			if err := tkl.Parse([]byte(tc.input), m); err != nil {
 				t.Fatalf("unexpected error for %q: %v", tc.input, err)
 			}
 			if m["a"] != tc.want {
@@ -91,7 +91,7 @@ func TestSpecQuotedFormatEscape(t *testing.T) {
 
 	t.Run("an escaped form alone has no placeholder", func(t *testing.T) {
 		m := make(map[string]any)
-		err := tickle.Parse([]byte(`a: f"\$(x)"`), m)
+		err := tkl.Parse([]byte(`a: f"\$(x)"`), m)
 		if err == nil {
 			t.Fatalf("expected an error, got none (output: %#v)", m)
 		}
@@ -106,7 +106,7 @@ func TestSpecQuotedFormatEscape(t *testing.T) {
 func TestSpecPipeFormatHasNoEscape(t *testing.T) {
 	m := make(map[string]any)
 	src := `x = "V"` + "\n" + `a: f| \$(x) $(x)`
-	if err := tickle.Parse([]byte(src), m); err != nil {
+	if err := tkl.Parse([]byte(src), m); err != nil {
 		t.Fatalf("unexpected error for %q: %v", src, err)
 	}
 	if m["a"] != `\V V` {
@@ -122,7 +122,7 @@ func TestSpecRawFormatBackslashIsLiteral(t *testing.T) {
 	t.Run("backslash stays and the placeholder renders", func(t *testing.T) {
 		m := make(map[string]any)
 		src := x + "a: f~~~\n  \\$(x) $(x)\n~~~"
-		if err := tickle.Parse([]byte(src), m); err != nil {
+		if err := tkl.Parse([]byte(src), m); err != nil {
 			t.Fatalf("unexpected error for %q: %v", src, err)
 		}
 		if m["a"] != `\V V`+"\n" {
@@ -133,7 +133,7 @@ func TestSpecRawFormatBackslashIsLiteral(t *testing.T) {
 	t.Run("an unrelated backslash is literal", func(t *testing.T) {
 		m := make(map[string]any)
 		src := x + "a: f~~~\n  a\\b $(x)\n~~~"
-		if err := tickle.Parse([]byte(src), m); err != nil {
+		if err := tkl.Parse([]byte(src), m); err != nil {
 			t.Fatalf("unexpected error for %q: %v", src, err)
 		}
 		if m["a"] != `a\b V`+"\n" {
@@ -146,7 +146,7 @@ func TestSpecRawFormatBackslashIsLiteral(t *testing.T) {
 		// the backslash did not escape it.
 		m := make(map[string]any)
 		src := `name = "N"` + "\n" + "a: f~~~\n  \\$(name)\n~~~"
-		if err := tickle.Parse([]byte(src), m); err != nil {
+		if err := tkl.Parse([]byte(src), m); err != nil {
 			t.Fatalf("unexpected error for %q: %v", src, err)
 		}
 		if m["a"] != `\N`+"\n" {
@@ -161,7 +161,7 @@ func TestSpecRawFormatCannotEscape(t *testing.T) {
 	x := `x = "V"` + "\n"
 	src := x + "a: f~~~\n  \\$(x) $(x)\n~~~"
 	m := make(map[string]any)
-	if err := tickle.Parse([]byte(src), m); err != nil {
+	if err := tkl.Parse([]byte(src), m); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if strings.Contains(m["a"].(string), "V V") && strings.HasPrefix(m["a"].(string), `$(x)`) {

@@ -1,5 +1,5 @@
 %{
-package tickle
+package tkl
 
 import (
 	"errors"
@@ -569,7 +569,7 @@ func parseFile(input []byte, resolver Resolver) (*Lexer, error) {
 // Use ParseWithResolver to substitute placeholder values while parsing.
 func Parse(input []byte, output map[string]any) error {
 	if output == nil {
-		return errors.New("tickle: output map must not be nil")
+		return errors.New("tkl: output map must not be nil")
 	}
 	lexer, err := parseFile(input, nil)
 	if err != nil {
@@ -590,7 +590,7 @@ func Parse(input []byte, output map[string]any) error {
 // unless the file defines a default value for them.
 func ParseWithResolver(input []byte, output map[string]any, resolver Resolver) error {
 	if output == nil {
-		return errors.New("tickle: output map must not be nil")
+		return errors.New("tkl: output map must not be nil")
 	}
 	lexer, err := parseFile(input, resolver)
 	if err != nil {

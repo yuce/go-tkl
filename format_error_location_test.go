@@ -1,4 +1,4 @@
-package tickle_test
+package tkl_test
 
 import (
 	"errors"
@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	tickle "codeberg.org/yuce/go-tickle"
+	tkl "github.com/yuce/go-tkl"
 )
 
 // Format strings are rendered after the whole file has been read, so there is no
@@ -53,13 +53,13 @@ func TestFormatErrorReportsFormatStringLocation(t *testing.T) {
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
 			out := make(map[string]any)
-			err := tickle.Parse([]byte(tt.input), out)
+			err := tkl.Parse([]byte(tt.input), out)
 			if err == nil {
 				t.Fatalf("expected an error, got %#v", out)
 			}
-			pe, ok := errors.AsType[*tickle.ParseError](err)
+			pe, ok := errors.AsType[*tkl.ParseError](err)
 			if !ok {
-				t.Fatalf("expected *tickle.ParseError, got %T: %v", err, err)
+				t.Fatalf("expected *tkl.ParseError, got %T: %v", err, err)
 			}
 			if pe.Location.Line != tt.wantLine || pe.Location.Column != tt.wantCol {
 				t.Errorf("Location = %d:%d, want %d:%d (%v)",
@@ -83,7 +83,7 @@ func TestFormatErrorReportsFormatStringLocation(t *testing.T) {
 func TestFormatTypeClashErrorReportsFormatStringLocation(t *testing.T) {
 	input := "first: 1\na: f\"v=$(m)\"\nb: 3\n"
 	out := make(map[string]any)
-	err := tickle.ParseWithResolver([]byte(input), out, func(name string) (any, bool) {
+	err := tkl.ParseWithResolver([]byte(input), out, func(name string) (any, bool) {
 		if name == "m" {
 			return []any{1, 2}, true
 		}
@@ -92,9 +92,9 @@ func TestFormatTypeClashErrorReportsFormatStringLocation(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected an error, got %#v", out)
 	}
-	pe, ok := errors.AsType[*tickle.ParseError](err)
+	pe, ok := errors.AsType[*tkl.ParseError](err)
 	if !ok {
-		t.Fatalf("expected *tickle.ParseError, got %T: %v", err, err)
+		t.Fatalf("expected *tkl.ParseError, got %T: %v", err, err)
 	}
 	if pe.Location.Line != 2 || pe.Location.Column != 4 {
 		t.Errorf("Location = %d:%d, want 2:4 (%v)", pe.Location.Line, pe.Location.Column, err)

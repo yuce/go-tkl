@@ -1,11 +1,11 @@
-package tickle_test
+package tkl_test
 
 import (
 	"strings"
 	"testing"
 	"time"
 
-	"codeberg.org/yuce/go-tickle"
+	"github.com/yuce/go-tkl"
 )
 
 // TestFloatExponent verifies that a number may be written with an exponent, so
@@ -41,7 +41,7 @@ func TestFloatExponent(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			m := make(map[string]any)
-			if err := tickle.Parse([]byte(tc.input), m); err != nil {
+			if err := tkl.Parse([]byte(tc.input), m); err != nil {
 				t.Fatalf("unexpected error for %q: %v", tc.input, err)
 			}
 			got, ok := m["a"]
@@ -75,7 +75,7 @@ func TestExponentIsFloat64(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.input, func(t *testing.T) {
 			m := make(map[string]any)
-			if err := tickle.Parse([]byte(tc.input), m); err != nil {
+			if err := tkl.Parse([]byte(tc.input), m); err != nil {
 				t.Fatalf("unexpected error for %q: %v", tc.input, err)
 			}
 			got := m["a"]
@@ -110,7 +110,7 @@ func TestUnterminatedExponentNotAnExponent(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			m := make(map[string]any)
-			if err := tickle.Parse([]byte(tc.input), m); err == nil {
+			if err := tkl.Parse([]byte(tc.input), m); err == nil {
 				t.Fatalf("expected an error for %q, got none (output: %#v)", tc.input, m)
 			}
 		})
@@ -145,7 +145,7 @@ func TestExponentAndSuffixCollision(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			m := make(map[string]any)
-			if err := tickle.Parse([]byte(tc.input), m); err != nil {
+			if err := tkl.Parse([]byte(tc.input), m); err != nil {
 				t.Fatalf("unexpected error for %q: %v", tc.input, err)
 			}
 			got, ok := m[tc.key]
@@ -178,7 +178,7 @@ func TestExponentWithSuffixRejected(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.input, func(t *testing.T) {
 			m := make(map[string]any)
-			err := tickle.Parse([]byte(tc.input), m)
+			err := tkl.Parse([]byte(tc.input), m)
 			if err == nil {
 				t.Fatalf("expected an error for %q, got none (output: %#v)", tc.input, m)
 			}
@@ -211,7 +211,7 @@ func TestLeadingDotFloatRejected(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			m := make(map[string]any)
-			if err := tickle.Parse([]byte(tc.input), m); err == nil {
+			if err := tkl.Parse([]byte(tc.input), m); err == nil {
 				t.Fatalf("expected an error for %q, got none (output: %#v)", tc.input, m)
 			}
 		})
@@ -239,7 +239,7 @@ func TestLeadingZeroesRejected(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			m := make(map[string]any)
-			if err := tickle.Parse([]byte(tc.input), m); err == nil {
+			if err := tkl.Parse([]byte(tc.input), m); err == nil {
 				t.Fatalf("expected an error for %q, got none (output: %#v)", tc.input, m)
 			}
 		})
@@ -271,7 +271,7 @@ func TestLeadingZeroesAccepted(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			m := make(map[string]any)
-			if err := tickle.Parse([]byte(tc.input), m); err != nil {
+			if err := tkl.Parse([]byte(tc.input), m); err != nil {
 				t.Fatalf("unexpected error for %q: %v", tc.input, err)
 			}
 			if m["a"] != tc.want {
@@ -305,7 +305,7 @@ func TestNumberSyntaxUnchanged(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			m := make(map[string]any)
-			if err := tickle.Parse([]byte(tc.input), m); err != nil {
+			if err := tkl.Parse([]byte(tc.input), m); err != nil {
 				t.Fatalf("unexpected error for %q: %v", tc.input, err)
 			}
 			if m["a"] != tc.want {

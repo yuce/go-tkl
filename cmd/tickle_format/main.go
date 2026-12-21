@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"codeberg.org/yuce/go-tickle"
+	"github.com/yuce/go-tkl"
 )
 
 func printErr(text string) {
@@ -22,14 +22,14 @@ func run() error {
 		if err != nil {
 			return fmt.Errorf("reading: %w", err)
 		}
-		err = tickle.ParseWithResolver(b, m, func(name string) (value any, ok bool) {
+		err = tkl.ParseWithResolver(b, m, func(name string) (value any, ok bool) {
 			return "", false
 		})
 		if err != nil {
 			return fmt.Errorf("parsing '%s': %w", path, err)
 		}
 	}
-	s, err := tickle.Marshal(m)
+	s, err := tkl.Marshal(m)
 	if err != nil {
 		return fmt.Errorf("marshalling: %w", err)
 	}

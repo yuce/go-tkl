@@ -1,4 +1,4 @@
-package tickle_test
+package tkl_test
 
 import (
 	"math"
@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"codeberg.org/yuce/go-tickle"
+	"github.com/yuce/go-tkl"
 )
 
 func TestMarshalSimpleMap(t *testing.T) {
@@ -14,7 +14,7 @@ func TestMarshalSimpleMap(t *testing.T) {
 		"key1": "value1",
 		"key2": 42,
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -33,7 +33,7 @@ func TestMarshalStringKeyWithSpecialChars(t *testing.T) {
 		"key-with-dash":   "value",
 		"key*star":        "value",
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -55,7 +55,7 @@ func TestMarshalStringKeyValid(t *testing.T) {
 		"valid_key":   "value",
 		"ValidKey123": "value",
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -73,7 +73,7 @@ func TestMarshalPipeString(t *testing.T) {
 	m := map[string]any{
 		"key": "some string",
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -87,7 +87,7 @@ func TestMarshalPipeStringTrimmed(t *testing.T) {
 	m := map[string]any{
 		"key": "  some string  ",
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -104,7 +104,7 @@ func TestMarshalMultilineString(t *testing.T) {
 	m := map[string]any{
 		"key": "line 1\nline2\nline3",
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -124,7 +124,7 @@ func TestMarshalMultilineStringWithTrailingNewline(t *testing.T) {
 	m := map[string]any{
 		"key": "line 1\nline2\nline3\n",
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -144,7 +144,7 @@ func TestMarshalIntList(t *testing.T) {
 	m := map[string]any{
 		"a_list": []int{1, 2, 3},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -160,7 +160,7 @@ func TestMarshalStringListLong(t *testing.T) {
 	m := map[string]any{
 		"another_list": []string{"some long string 1", "some long string 2"},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -180,7 +180,7 @@ func TestMarshalNestedMap(t *testing.T) {
 			"k1": "v1",
 		},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -198,7 +198,7 @@ func TestMarshalBool(t *testing.T) {
 		"flag": true,
 		"off":  false,
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -214,7 +214,7 @@ func TestMarshalFloat(t *testing.T) {
 	m := map[string]any{
 		"pi": 3.14,
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -229,7 +229,7 @@ func TestMarshalNilOmitted(t *testing.T) {
 		"key1": "value1",
 		"key2": nil,
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -245,7 +245,7 @@ func TestMarshalDuration(t *testing.T) {
 	m := map[string]any{
 		"duration": 5 * time.Second,
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -255,22 +255,22 @@ func TestMarshalDuration(t *testing.T) {
 }
 
 func TestMarshalUnsupportedType(t *testing.T) {
-	_, err := tickle.Marshal(42)
+	_, err := tkl.Marshal(42)
 	if err == nil {
 		t.Fatal("expected error for unsupported type int")
 	}
-	if _, ok := err.(*tickle.MarshalError); !ok {
-		t.Errorf("expected tickle.MarshalError, got %T", err)
+	if _, ok := err.(*tkl.MarshalError); !ok {
+		t.Errorf("expected tkl.MarshalError, got %T", err)
 	}
 }
 
 func TestMarshalNilInput(t *testing.T) {
-	_, err := tickle.Marshal(nil)
+	_, err := tkl.Marshal(nil)
 	if err == nil {
 		t.Fatal("expected error for nil input")
 	}
-	if _, ok := err.(*tickle.MarshalError); !ok {
-		t.Errorf("expected tickle.MarshalError, got %T", err)
+	if _, ok := err.(*tkl.MarshalError); !ok {
+		t.Errorf("expected tkl.MarshalError, got %T", err)
 	}
 }
 
@@ -284,7 +284,7 @@ func TestMarshalCompleteExample(t *testing.T) {
 			"k1": "v1",
 		},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -316,7 +316,7 @@ func TestMarshalSingleLineListShortStrings(t *testing.T) {
 	m := map[string]any{
 		"short_strings": []string{"hi", "hey", "yo"},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -331,7 +331,7 @@ func TestMarshalSingleLineListMixed(t *testing.T) {
 	m := map[string]any{
 		"mixed": []any{1, true, "hi"},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -350,7 +350,7 @@ func TestMarshalNestedLists(t *testing.T) {
 			[]string{"long string"},
 		},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -369,7 +369,7 @@ func TestMarshalNestedLists(t *testing.T) {
 
 func TestMarshalEmptyMap(t *testing.T) {
 	m := map[string]any{}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -384,7 +384,7 @@ func TestMarshalEmptyList(t *testing.T) {
 	m := map[string]any{
 		"empty": []int{},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -400,7 +400,7 @@ func TestMarshalUint(t *testing.T) {
 	m := map[string]any{
 		"uint_val": uint(42),
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -414,7 +414,7 @@ func TestMarshalInt64(t *testing.T) {
 	m := map[string]any{
 		"val": int64(9223372036854775807),
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -428,7 +428,7 @@ func TestMarshalFloat64(t *testing.T) {
 	m := map[string]any{
 		"val": float64(1.0),
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -442,7 +442,7 @@ func TestMarshalNegativeInt(t *testing.T) {
 	m := map[string]any{
 		"neg": -42,
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -457,7 +457,7 @@ func TestMarshalTypedMap(t *testing.T) {
 		"a": 1,
 		"b": 2,
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -474,7 +474,7 @@ func TestMarshalTypedMapString(t *testing.T) {
 	m := map[string]string{
 		"a": "hello",
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -488,7 +488,7 @@ func TestMarshalTypedMapBool(t *testing.T) {
 	m := map[string]bool{
 		"flag": true,
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -504,7 +504,7 @@ func TestMarshalStruct(t *testing.T) {
 		Value int
 	}
 	c := Config{Name: "test", Value: 42}
-	result, err := tickle.Marshal(c)
+	result, err := tkl.Marshal(c)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -523,7 +523,7 @@ func TestMarshalStructWithTickleTag(t *testing.T) {
 		Value int    `ms:"value"`
 	}
 	c := Config{Name: "test", Value: 42}
-	result, err := tickle.Marshal(c)
+	result, err := tkl.Marshal(c)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -542,7 +542,7 @@ func TestMarshalStructWithOmitEmpty(t *testing.T) {
 		Value int    `ms:"value,omitempty"`
 	}
 	c := Config{Name: "test", Value: 0}
-	result, err := tickle.Marshal(c)
+	result, err := tkl.Marshal(c)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -559,7 +559,7 @@ func TestMarshalStructWithIgnoredField(t *testing.T) {
 		Skip int    `ms:"-"`
 	}
 	c := Config{Name: "test", Skip: 99}
-	result, err := tickle.Marshal(c)
+	result, err := tkl.Marshal(c)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -579,7 +579,7 @@ func TestMarshalNestedStruct(t *testing.T) {
 		Inner Inner
 	}
 	o := Outer{Inner: Inner{K1: "v1"}}
-	result, err := tickle.Marshal(o)
+	result, err := tkl.Marshal(o)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -598,12 +598,12 @@ func TestMarshalCycleInMap(t *testing.T) {
 	}
 	m["self"] = m
 
-	_, err := tickle.Marshal(m)
+	_, err := tkl.Marshal(m)
 	if err == nil {
 		t.Fatal("expected error for cycle in map")
 	}
-	if _, ok := err.(*tickle.MarshalError); !ok {
-		t.Errorf("expected tickle.MarshalError, got %T", err)
+	if _, ok := err.(*tkl.MarshalError); !ok {
+		t.Errorf("expected tkl.MarshalError, got %T", err)
 	}
 }
 
@@ -611,35 +611,35 @@ func TestMarshalCycleInSlice(t *testing.T) {
 	s := []any{"value"}
 	s = append(s, s)
 
-	_, err := tickle.Marshal(s)
+	_, err := tkl.Marshal(s)
 	if err == nil {
 		t.Fatal("expected error for cycle in slice")
 	}
-	if _, ok := err.(*tickle.MarshalError); !ok {
-		t.Errorf("expected tickle.MarshalError, got %T", err)
+	if _, ok := err.(*tkl.MarshalError); !ok {
+		t.Errorf("expected tkl.MarshalError, got %T", err)
 	}
 }
 
 func TestMarshalUnsupportedMapKeyType(t *testing.T) {
 	m := map[int]string{1: "a"}
-	_, err := tickle.Marshal(m)
+	_, err := tkl.Marshal(m)
 	if err == nil {
 		t.Fatal("expected error for non-string map key")
 	}
-	if _, ok := err.(*tickle.MarshalError); !ok {
-		t.Errorf("expected tickle.MarshalError, got %T", err)
+	if _, ok := err.(*tkl.MarshalError); !ok {
+		t.Errorf("expected tkl.MarshalError, got %T", err)
 	}
 }
 
 func TestMarshalUnsupportedListElement(t *testing.T) {
 	type unsupported struct{}
 	s := []any{unsupported{}}
-	_, err := tickle.Marshal(s)
+	_, err := tkl.Marshal(s)
 	if err == nil {
 		t.Fatal("expected error for unsupported list element")
 	}
-	if _, ok := err.(*tickle.MarshalError); !ok {
-		t.Errorf("expected tickle.MarshalError, got %T", err)
+	if _, ok := err.(*tkl.MarshalError); !ok {
+		t.Errorf("expected tkl.MarshalError, got %T", err)
 	}
 }
 
@@ -647,7 +647,7 @@ func TestMarshalFloatTrailingZeros(t *testing.T) {
 	m := map[string]any{
 		"val": 1.20,
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -661,7 +661,7 @@ func TestMarshalFloatInf(t *testing.T) {
 	m := map[string]any{
 		"val": math.Inf(1),
 	}
-	_, err := tickle.Marshal(m)
+	_, err := tkl.Marshal(m)
 	if err == nil {
 		t.Fatal("expected error for inf float")
 	}
@@ -671,7 +671,7 @@ func TestMarshalFloatNaN(t *testing.T) {
 	m := map[string]any{
 		"val": math.NaN(),
 	}
-	_, err := tickle.Marshal(m)
+	_, err := tkl.Marshal(m)
 	if err == nil {
 		t.Fatal("expected error for NaN float")
 	}
@@ -681,7 +681,7 @@ func TestMarshalSliceOfAny(t *testing.T) {
 	m := map[string]any{
 		"slice": []any{1, "short", true, 3.14},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -696,7 +696,7 @@ func TestMarshalSliceOfInt(t *testing.T) {
 	m := map[string]any{
 		"slice": []int{1, 2, 3},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -711,7 +711,7 @@ func TestMarshalSliceOfString(t *testing.T) {
 	m := map[string]any{
 		"slice": []string{"hi", "yo"},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -726,7 +726,7 @@ func TestMarshalSliceOfBool(t *testing.T) {
 	m := map[string]any{
 		"slice": []bool{true, false},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -741,7 +741,7 @@ func TestMarshalSliceMixedSimple(t *testing.T) {
 	m := map[string]any{
 		"slice": []any{1, true, "hi"},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -757,7 +757,7 @@ func TestMarshalMapWithOnlyNilValues(t *testing.T) {
 		"key1": nil,
 		"key2": nil,
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -771,7 +771,7 @@ func TestMarshalMultilineStringInList(t *testing.T) {
 	m := map[string]any{
 		"list": []any{"line 1\nline 2"},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -791,7 +791,7 @@ func TestMarshalNestedMapInList(t *testing.T) {
 	m := map[string]any{
 		"list": []any{map[string]any{"k": "v"}},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -811,7 +811,7 @@ func TestMarshalNestedListInList(t *testing.T) {
 	m := map[string]any{
 		"list": []any{[]int{1, 2, 3}},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -828,7 +828,7 @@ func TestMarshalUint64(t *testing.T) {
 	m := map[string]any{
 		"val": uint64(18446744073709551615),
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -841,7 +841,7 @@ func TestMarshalFloat32(t *testing.T) {
 	m := map[string]any{
 		"val": float32(3.14),
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -854,7 +854,7 @@ func TestMarshalInt8(t *testing.T) {
 	m := map[string]any{
 		"val": int8(42),
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -867,7 +867,7 @@ func TestMarshalInt16(t *testing.T) {
 	m := map[string]any{
 		"val": int16(42),
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -880,7 +880,7 @@ func TestMarshalInt32(t *testing.T) {
 	m := map[string]any{
 		"val": int32(42),
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -893,7 +893,7 @@ func TestMarshalUint8(t *testing.T) {
 	m := map[string]any{
 		"val": uint8(42),
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -906,7 +906,7 @@ func TestMarshalUint16(t *testing.T) {
 	m := map[string]any{
 		"val": uint16(42),
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -919,7 +919,7 @@ func TestMarshalUint32(t *testing.T) {
 	m := map[string]any{
 		"val": uint32(42),
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -932,7 +932,7 @@ func TestMarshalDurationTyped(t *testing.T) {
 	m := map[string]time.Duration{
 		"dur": 5 * time.Second,
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -947,7 +947,7 @@ func TestMarshalMapStringAny(t *testing.T) {
 			"inner": "value",
 		},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -964,7 +964,7 @@ func TestMarshalMapStringInt(t *testing.T) {
 		"a": 1,
 		"b": 2,
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -980,7 +980,7 @@ func TestMarshalMapStringFloat64(t *testing.T) {
 	m := map[string]float64{
 		"pi": 3.14159,
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -993,7 +993,7 @@ func TestMarshalMapStringBool(t *testing.T) {
 	m := map[string]bool{
 		"flag": true,
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1006,7 +1006,7 @@ func TestMarshalMapStringString(t *testing.T) {
 	m := map[string]string{
 		"key": "value",
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1019,7 +1019,7 @@ func TestMarshalMapStringDuration(t *testing.T) {
 	m := map[string]time.Duration{
 		"dur": 1 * time.Second,
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1032,7 +1032,7 @@ func TestMarshalKeyStartingWithNumber(t *testing.T) {
 	m := map[string]any{
 		"123key": "value",
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1046,7 +1046,7 @@ func TestMarshalKeyWithUnderscore(t *testing.T) {
 	m := map[string]any{
 		"key_name": "value",
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1059,7 +1059,7 @@ func TestMarshalKeyWithSpace(t *testing.T) {
 	m := map[string]any{
 		"key name": "value",
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1072,7 +1072,7 @@ func TestMarshalKeyWithHyphen(t *testing.T) {
 	m := map[string]any{
 		"key-name": "value",
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1085,7 +1085,7 @@ func TestMarshalKeyWithAsterisk(t *testing.T) {
 	m := map[string]any{
 		"key*name": "value",
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1101,7 +1101,7 @@ func TestMarshalSliceOfMaps(t *testing.T) {
 			map[string]any{"b": 2},
 		},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1117,7 +1117,7 @@ func TestMarshalMapWithMapStringIntValue(t *testing.T) {
 			"b": 2,
 		},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1130,7 +1130,7 @@ func TestMarshalMapWithSliceStringValue(t *testing.T) {
 	m := map[string]any{
 		"outer": []string{"short", "hi"},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1143,7 +1143,7 @@ func TestMarshalMapWithSliceIntValue(t *testing.T) {
 	m := map[string]any{
 		"outer": []int{1, 2, 3},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1156,7 +1156,7 @@ func TestMarshalMapWithSliceBoolValue(t *testing.T) {
 	m := map[string]any{
 		"outer": []bool{true, false},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1171,7 +1171,7 @@ func TestMarshalSliceOfStringExact6Chars(t *testing.T) {
 	m := map[string]any{
 		"list": []string{"123456"},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1186,7 +1186,7 @@ func TestMarshalSliceOfString5Chars(t *testing.T) {
 	m := map[string]any{
 		"list": []string{"12345"},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1205,7 +1205,7 @@ func TestMarshalMapStringMapStringAny(t *testing.T) {
 			},
 		},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1224,7 +1224,7 @@ func TestMarshalMapStringSliceInt(t *testing.T) {
 	m := map[string][]int{
 		"outer": {1, 2, 3},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1238,7 +1238,7 @@ func TestMarshalMapStringSliceString(t *testing.T) {
 	m := map[string][]string{
 		"outer": {"short", "hi"},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1251,7 +1251,7 @@ func TestMarshalMapStringSliceBool(t *testing.T) {
 	m := map[string][]bool{
 		"outer": {true, false},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1264,7 +1264,7 @@ func TestMarshalMapStringSliceInt64(t *testing.T) {
 	m := map[string][]int64{
 		"outer": {1, 2, 3},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1277,7 +1277,7 @@ func TestMarshalMapStringSliceUint64(t *testing.T) {
 	m := map[string][]uint64{
 		"outer": {1, 2, 3},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1290,7 +1290,7 @@ func TestMarshalMapStringSliceFloat64(t *testing.T) {
 	m := map[string][]float64{
 		"outer": {1.0, 2.0, 3.0},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1303,7 +1303,7 @@ func TestMarshalEmptyString(t *testing.T) {
 	m := map[string]any{
 		"key": "",
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1316,7 +1316,7 @@ func TestMarshalStringWithOnlyWhitespace(t *testing.T) {
 	m := map[string]any{
 		"key": "   ",
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1340,7 +1340,7 @@ func TestMarshalComplexNested(t *testing.T) {
 			"features": []string{"auth", "12345"},
 		},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1379,7 +1379,7 @@ func TestMarshalDeeplyNested(t *testing.T) {
 			},
 		},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1405,7 +1405,7 @@ func TestMarshalMapStringMapStringInt(t *testing.T) {
 			"b": 2,
 		},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1420,7 +1420,7 @@ func TestMarshalMapStringMapStringBool(t *testing.T) {
 			"flag": true,
 		},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1435,7 +1435,7 @@ func TestMarshalMapStringMapStringString(t *testing.T) {
 			"key": "value",
 		},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1450,7 +1450,7 @@ func TestMarshalMapStringMapStringDuration(t *testing.T) {
 			"dur": 1 * time.Second,
 		},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1465,7 +1465,7 @@ func TestMarshalMapStringMapStringFloat64(t *testing.T) {
 			"pi": 3.14,
 		},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1482,7 +1482,7 @@ func TestMarshalMapStringMapStringMapStringAny(t *testing.T) {
 			},
 		},
 	}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1511,7 +1511,7 @@ func TestMarshalMapOfSliceOfStruct(t *testing.T) {
 			},
 		},
 	}
-	s, err := tickle.Marshal(m)
+	s, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1537,7 +1537,7 @@ func TestMarshalMapOfMapOfStruct(t *testing.T) {
 			},
 		},
 	}
-	s, err := tickle.Marshal(m)
+	s, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatal(err)
 	}

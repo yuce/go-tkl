@@ -1,11 +1,11 @@
-package tickle_test
+package tkl_test
 
 import (
 	"strings"
 	"testing"
 	"time"
 
-	"codeberg.org/yuce/go-tickle"
+	"github.com/yuce/go-tkl"
 )
 
 // TestSignedPrefixedNumberRejected verifies that a sign in front of a prefixed
@@ -35,7 +35,7 @@ func TestSignedPrefixedNumberRejected(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			m := make(map[string]any)
-			err := tickle.Parse([]byte(tc.input), m)
+			err := tkl.Parse([]byte(tc.input), m)
 			if err == nil {
 				t.Fatalf("expected an error for %q, got none (output: %#v)", tc.input, m)
 			}
@@ -74,7 +74,7 @@ func TestSignedSuffixedNumberRejected(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			m := make(map[string]any)
-			err := tickle.Parse([]byte(tc.input), m)
+			err := tkl.Parse([]byte(tc.input), m)
 			if err == nil {
 				t.Fatalf("expected an error for %q, got none (output: %#v)", tc.input, m)
 			}
@@ -116,7 +116,7 @@ func TestSuffixedNumberMustBeInteger(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			m := make(map[string]any)
-			err := tickle.Parse([]byte(tc.input), m)
+			err := tkl.Parse([]byte(tc.input), m)
 			if err == nil {
 				t.Fatalf("expected an error for %q, got none (output: %#v)", tc.input, m)
 			}
@@ -171,7 +171,7 @@ func TestSignOnlyStillRejected(t *testing.T) {
 	for _, input := range []string{"a: -", "a: +", "a: -\n", "a: + # comment\n"} {
 		t.Run(input, func(t *testing.T) {
 			m := make(map[string]any)
-			err := tickle.Parse([]byte(input), m)
+			err := tkl.Parse([]byte(input), m)
 			if err == nil {
 				t.Fatalf("expected an error for %q, got none (output: %#v)", input, m)
 			}

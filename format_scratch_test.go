@@ -1,4 +1,4 @@
-package tickle_test
+package tkl_test
 
 import (
 	"testing"

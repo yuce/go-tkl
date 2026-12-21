@@ -1,4 +1,4 @@
-package tickle_test
+package tkl_test
 
 import (
 	"reflect"
@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	tickle "codeberg.org/yuce/go-tickle"
+	tkl "github.com/yuce/go-tkl"
 )
 
 // TestLazyPlaceholderResolutionOrdering is §12 of REPORT_consistency.md: a plain
@@ -78,7 +78,7 @@ func TestLazyPlaceholderResolutionOrdering(t *testing.T) {
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
 			out := make(map[string]any)
-			if err := tickle.Parse([]byte(tt.input), out); err != nil {
+			if err := tkl.Parse([]byte(tt.input), out); err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
 			if !reflect.DeepEqual(out, tt.expected) {
@@ -120,7 +120,7 @@ func TestLazyPlaceholderStillErrors(t *testing.T) {
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
 			out := make(map[string]any)
-			err := tickle.Parse([]byte(tt.input), out)
+			err := tkl.Parse([]byte(tt.input), out)
 			if err == nil {
 				t.Fatalf("expected an error, got %#v", out)
 			}

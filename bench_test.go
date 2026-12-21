@@ -1,16 +1,16 @@
-package tickle_test
+package tkl_test
 
 import (
 	"testing"
 
-	"codeberg.org/yuce/go-tickle"
+	"github.com/yuce/go-tkl"
 )
 
 func BenchmarkUnmarshalToMapSimple(b *testing.B) {
 	input := []byte(benchText1)
 	for i := 0; i < b.N; i++ {
 		m := make(map[string]any)
-		if err := tickle.Parse(input, m); err != nil {
+		if err := tkl.Parse(input, m); err != nil {
 			panic(err)
 		}
 	}
@@ -20,7 +20,7 @@ func BenchmarkUnmarshalToMapComplex(b *testing.B) {
 	input := []byte(complex1)
 	for i := 0; i < b.N; i++ {
 		m := make(map[string]any)
-		if err := tickle.Parse(input, m); err != nil {
+		if err := tkl.Parse(input, m); err != nil {
 			panic(err)
 		}
 	}

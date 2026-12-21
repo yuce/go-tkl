@@ -1,17 +1,17 @@
-package tickle_test
+package tkl_test
 
 import (
 	"strings"
 	"testing"
 
-	tickle "codeberg.org/yuce/go-tickle"
+	tkl "github.com/yuce/go-tkl"
 )
 
 // parseOrError parses input and returns the parsed map together with any error.
 func parseOrError(t *testing.T, input string) (map[string]any, error) {
 	t.Helper()
 	m := make(map[string]any)
-	return m, tickle.Parse([]byte(input), m)
+	return m, tkl.Parse([]byte(input), m)
 }
 
 // TestUnicodeBareKeyIsAnError checks that a bare (unquoted) key is restricted to

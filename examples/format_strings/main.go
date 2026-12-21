@@ -13,7 +13,7 @@ package main
 import (
 	"fmt"
 
-	"codeberg.org/yuce/go-tickle"
+	"github.com/yuce/go-tkl"
 )
 
 const formatTickle = `
@@ -42,7 +42,7 @@ func main() {
 	}
 
 	m := map[string]any{}
-	if err := tickle.ParseWithResolver([]byte(formatTickle), m, resolver); err != nil {
+	if err := tkl.ParseWithResolver([]byte(formatTickle), m, resolver); err != nil {
 		panic(err)
 	}
 

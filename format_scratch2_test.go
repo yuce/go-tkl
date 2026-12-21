@@ -1,9 +1,9 @@
-package tickle_test
+package tkl_test
 
 import (
 	"testing"
 
-	"codeberg.org/yuce/go-tickle"
+	"github.com/yuce/go-tkl"
 )
 
 func TestScratchMin(t *testing.T) {
@@ -15,7 +15,7 @@ func TestScratchMin(t *testing.T) {
 	}
 	for _, in := range inputs {
 		m := map[string]any{}
-		err := tickle.ParseWithResolver([]byte(in), m, func(n string) (any, bool) {
+		err := tkl.ParseWithResolver([]byte(in), m, func(n string) (any, bool) {
 			return "N", true
 		})
 		t.Logf("input=%q err=%v out=%#v", in, err, m)

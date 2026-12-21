@@ -1,10 +1,10 @@
-package tickle_test
+package tkl_test
 
 import (
 	"reflect"
 	"testing"
 
-	tickle "codeberg.org/yuce/go-tickle"
+	tkl "github.com/yuce/go-tkl"
 )
 
 // TestSpecResolutionOrderSentences asserts each new sentence of SPEC_tickle.md
@@ -13,7 +13,7 @@ func TestSpecResolutionOrderSentences(t *testing.T) {
 	// "A default value may itself be a placeholder, which gives a chain of
 	// defaults: a = $(b) / b = 1"
 	out := map[string]any{}
-	if err := tickle.Parse([]byte("a = $(b)\nb = 1\n"), out); err != nil {
+	if err := tkl.Parse([]byte("a = $(b)\nb = 1\n"), out); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if len(out) != 0 {
@@ -24,12 +24,12 @@ func TestSpecResolutionOrderSentences(t *testing.T) {
 	// The definition alone is not read, so it cannot error on its own; the error
 	// comes when the default is used.
 	for _, src := range []string{"x = $(x)\na: $(x)\n", "a: $(x)\nx = $(x)\n", "x = $(x)\ny = $(y)\nb: $(x)\n"} {
-		if err := tickle.Parse([]byte(src), map[string]any{}); err == nil {
+		if err := tkl.Parse([]byte(src), map[string]any{}); err == nil {
 			t.Errorf("expected an error for %q", src)
 		}
 	}
 	// A self-referential default that is never used is not an error.
-	if err := tickle.Parse([]byte("x = $(x)\n"), map[string]any{}); err != nil {
+	if err := tkl.Parse([]byte("x = $(x)\n"), map[string]any{}); err != nil {
 		t.Errorf("an unused self-referential default should not error: %v", err)
 	}
 
@@ -37,10 +37,10 @@ func TestSpecResolutionOrderSentences(t *testing.T) {
 	blockA := "source = \"www\"\ncomponent: {\n    data_source: $(source)\n}\n"
 	blockB := "component: {\n    data_source: $(source)\n}\nsource = \"www\"\n"
 	gotA, gotB := map[string]any{}, map[string]any{}
-	if err := tickle.Parse([]byte(blockA), gotA); err != nil {
+	if err := tkl.Parse([]byte(blockA), gotA); err != nil {
 		t.Fatalf("block A: %v", err)
 	}
-	if err := tickle.Parse([]byte(blockB), gotB); err != nil {
+	if err := tkl.Parse([]byte(blockB), gotB); err != nil {
 		t.Fatalf("block B: %v", err)
 	}
 	if !reflect.DeepEqual(gotA, gotB) {
@@ -56,13 +56,13 @@ func TestSpecResolutionOrderSentences(t *testing.T) {
 	for _, tail := range []string{"x = 1\n", "b: 2\nx = 1\n"} {
 		for _, src := range []string{"a: $(x)\n" + tail, "x = 1\n" + "a: $(x)\n"} {
 			out := map[string]any{}
-			if err := tickle.Parse([]byte(src), out); err != nil || out["a"] != int64(1) {
+			if err := tkl.Parse([]byte(src), out); err != nil || out["a"] != int64(1) {
 				t.Errorf("%q -> %v %#v", src, err, out)
 			}
 			// The same ordering, with the use embedded in a format string.
 			srcF := "a: f\"$(x)\"\n" + tail
 			out = map[string]any{}
-			if err := tickle.Parse([]byte(srcF), out); err != nil || out["a"] != "1" {
+			if err := tkl.Parse([]byte(srcF), out); err != nil || out["a"] != "1" {
 				t.Errorf("format %q -> %v %#v", srcF, err, out)
 			}
 		}
@@ -84,7 +84,7 @@ func TestSpecResolutionOrderSentences(t *testing.T) {
 		}
 		src += "k: $(a)\n"
 		out := map[string]any{}
-		if err := tickle.Parse([]byte(src), out); err != nil || out["k"] != int64(1) {
+		if err := tkl.Parse([]byte(src), out); err != nil || out["k"] != int64(1) {
 			t.Errorf("%v -> %v %#v", p, err, out)
 		}
 	}

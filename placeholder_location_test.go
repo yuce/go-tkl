@@ -1,4 +1,4 @@
-package tickle_test
+package tkl_test
 
 import (
 	"errors"
@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	tickle "codeberg.org/yuce/go-tickle"
+	tkl "github.com/yuce/go-tkl"
 )
 
 // Deferred placeholder resolution happens after the lexer has reached the end of
@@ -58,13 +58,13 @@ func TestPlaceholderErrorKeepsItsLocation(t *testing.T) {
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
 			out := make(map[string]any)
-			err := tickle.Parse([]byte(tt.input), out)
+			err := tkl.Parse([]byte(tt.input), out)
 			if err == nil {
 				t.Fatalf("expected an error, got %#v", out)
 			}
-			pe, ok := errors.AsType[*tickle.ParseError](err)
+			pe, ok := errors.AsType[*tkl.ParseError](err)
 			if !ok {
-				t.Fatalf("expected *tickle.ParseError, got %T: %v", err, err)
+				t.Fatalf("expected *tkl.ParseError, got %T: %v", err, err)
 			}
 			if pe.Location.Line != tt.wantLine || pe.Location.Column != tt.wantCol {
 				t.Errorf("Location = %d:%d, want %d:%d (%v)",
@@ -96,7 +96,7 @@ func TestPercentInErrorMessageSurvives(t *testing.T) {
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
 			out := make(map[string]any)
-			err := tickle.Parse([]byte(tt.input), out)
+			err := tkl.Parse([]byte(tt.input), out)
 			if err == nil {
 				t.Fatalf("expected an error, got %#v", out)
 			}

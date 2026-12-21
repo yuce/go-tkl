@@ -1,4 +1,4 @@
-package tickle_test
+package tkl_test
 
 import (
 	"reflect"
@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"codeberg.org/yuce/go-tickle"
+	"github.com/yuce/go-tkl"
 )
 
 // TestUppercaseSuffixRejected checks that only lowercase size and duration
@@ -48,7 +48,7 @@ func TestUppercaseSuffixRejected(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			m := make(map[string]any)
-			err := tickle.Parse([]byte(tc.input), m)
+			err := tkl.Parse([]byte(tc.input), m)
 			if err == nil {
 				t.Fatalf("expected an error for %q, got none (output: %#v)", tc.input, m)
 			}
@@ -78,7 +78,7 @@ func TestUppercasePrefixesStillAccepted(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			m := make(map[string]any)
-			if err := tickle.Parse([]byte(tc.input), m); err != nil {
+			if err := tkl.Parse([]byte(tc.input), m); err != nil {
 				t.Fatalf("unexpected error for %q: %v", tc.input, err)
 			}
 			if m["a"] != tc.want {
@@ -111,7 +111,7 @@ func TestLowercaseSuffixesStillWork(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			m := make(map[string]any)
-			if err := tickle.Parse([]byte(tc.input), m); err != nil {
+			if err := tkl.Parse([]byte(tc.input), m); err != nil {
 				t.Fatalf("unexpected error for %q: %v", tc.input, err)
 			}
 			if m["a"] != tc.want {
@@ -139,7 +139,7 @@ func TestSuffixLikeBareKeysStillWork(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			m := make(map[string]any)
-			if err := tickle.Parse([]byte(tc.input), m); err != nil {
+			if err := tkl.Parse([]byte(tc.input), m); err != nil {
 				t.Fatalf("unexpected error for %q: %v", tc.input, err)
 			}
 			if !reflect.DeepEqual(m, tc.want) {

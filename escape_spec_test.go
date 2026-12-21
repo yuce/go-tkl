@@ -1,10 +1,10 @@
-package tickle_test
+package tkl_test
 
 import (
 	"strings"
 	"testing"
 
-	"codeberg.org/yuce/go-tickle"
+	"github.com/yuce/go-tkl"
 )
 
 // escape_spec_test.go asserts the escape rules stated in SPEC_tickle.md:
@@ -53,7 +53,7 @@ func TestEscapeSpecInvalid(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := make(map[string]any)
-			err := tickle.Parse([]byte(tt.src), m)
+			err := tkl.Parse([]byte(tt.src), m)
 			if err == nil {
 				t.Fatalf("expected error for %q, got %#v", tt.src, m)
 			}
@@ -69,7 +69,7 @@ func TestEscapeSpecInvalid(t *testing.T) {
 func TestEscapeDollarOnlyInFormatStrings(t *testing.T) {
 	t.Run("plain string", func(t *testing.T) {
 		m := make(map[string]any)
-		err := tickle.Parse([]byte(`a: "\$(x)"`), m)
+		err := tkl.Parse([]byte(`a: "\$(x)"`), m)
 		if err == nil {
 			t.Fatal("expected error for \\$ in a plain string")
 		}

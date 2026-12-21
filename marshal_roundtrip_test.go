@@ -1,4 +1,4 @@
-package tickle_test
+package tkl_test
 
 import (
 	"math"
@@ -6,19 +6,19 @@ import (
 	"testing"
 	"time"
 
-	"codeberg.org/yuce/go-tickle"
+	"github.com/yuce/go-tkl"
 )
 
 // roundTrip marshals m and re-parses the output, returning the re-parsed map.
 // It fails the test if the marshalled text does not parse.
 func roundTrip(t *testing.T, m any) map[string]any {
 	t.Helper()
-	text, err := tickle.Marshal(m)
+	text, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected marshal error: %v", err)
 	}
 	got := map[string]any{}
-	if err := tickle.Parse([]byte(text), got); err != nil {
+	if err := tkl.Parse([]byte(text), got); err != nil {
 		t.Fatalf("output %q does not parse: %v", text, err)
 	}
 	return got
@@ -58,7 +58,7 @@ func TestMarshalPaddedStringsRoundTrip(t *testing.T) {
 // TestMarshalNoPipeForPaddedStrings verifies the emitted form directly.
 func TestMarshalNoPipeForPaddedStrings(t *testing.T) {
 	m := map[string]any{"k": "  pad  "}
-	result, err := tickle.Marshal(m)
+	result, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -129,7 +129,7 @@ func TestMarshalDurationSuffixes(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.want, func(t *testing.T) {
 			m := map[string]any{"k": tc.d}
-			text, err := tickle.Marshal(m)
+			text, err := tkl.Marshal(m)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -195,7 +195,7 @@ func TestMarshalDurationNsFallback(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.want, func(t *testing.T) {
 			m := map[string]any{"k": tc.d}
-			text, err := tickle.Marshal(m)
+			text, err := tkl.Marshal(m)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -217,7 +217,7 @@ func TestMarshalDurationNsFallback(t *testing.T) {
 // duration is emitted as its bare nanosecond count and comes back as an int64.
 func TestMarshalNegativeDuration(t *testing.T) {
 	m := map[string]any{"k": -5 * time.Second}
-	text, err := tickle.Marshal(m)
+	text, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -230,7 +230,7 @@ func TestMarshalNegativeDuration(t *testing.T) {
 // single-line lists too.
 func TestMarshalDurationInList(t *testing.T) {
 	m := map[string]any{"list": []time.Duration{time.Second, 1500 * time.Millisecond}}
-	text, err := tickle.Marshal(m)
+	text, err := tkl.Marshal(m)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

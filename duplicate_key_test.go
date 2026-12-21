@@ -1,16 +1,16 @@
-package tickle_test
+package tkl_test
 
 import (
 	"reflect"
 	"strings"
 	"testing"
 
-	"codeberg.org/yuce/go-tickle"
+	"github.com/yuce/go-tkl"
 )
 
 // resolverFor builds a Resolver that answers the given names and reports every
 // other placeholder as missing.
-func resolverFor(names ...string) tickle.Resolver {
+func resolverFor(names ...string) tkl.Resolver {
 	known := make(map[string]any, len(names))
 	for _, name := range names {
 		known[name] = "V_" + name
@@ -22,10 +22,10 @@ func resolverFor(names ...string) tickle.Resolver {
 }
 
 // parseWith expects the input to parse successfully and fails the test otherwise.
-func parseWith(t *testing.T, input string, resolver tickle.Resolver) map[string]any {
+func parseWith(t *testing.T, input string, resolver tkl.Resolver) map[string]any {
 	t.Helper()
 	m := make(map[string]any)
-	if err := tickle.ParseWithResolver([]byte(input), m, resolver); err != nil {
+	if err := tkl.ParseWithResolver([]byte(input), m, resolver); err != nil {
 		t.Fatalf("unexpected error for %q: %v", input, err)
 	}
 	return m
@@ -33,10 +33,10 @@ func parseWith(t *testing.T, input string, resolver tickle.Resolver) map[string]
 
 // expectError expects the input to be rejected and checks that the message
 // contains want.
-func expectError(t *testing.T, input string, resolver tickle.Resolver, want string) {
+func expectError(t *testing.T, input string, resolver tkl.Resolver, want string) {
 	t.Helper()
 	m := make(map[string]any)
-	err := tickle.ParseWithResolver([]byte(input), m, resolver)
+	err := tkl.ParseWithResolver([]byte(input), m, resolver)
 	if err == nil {
 		t.Fatalf("expected an error for %q, got none (output: %#v)", input, m)
 	}

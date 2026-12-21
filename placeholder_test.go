@@ -1,25 +1,25 @@
-package tickle_test
+package tkl_test
 
 import (
 	"reflect"
 	"testing"
 	"time"
 
-	"codeberg.org/yuce/go-tickle"
+	"github.com/yuce/go-tkl"
 )
 
 // mapResolver builds a Resolver backed by the given map of values.
-func mapResolver(m map[string]any) tickle.Resolver {
+func mapResolver(m map[string]any) tkl.Resolver {
 	return func(name string) (any, bool) {
 		v, ok := m[name]
 		return v, ok
 	}
 }
 
-func mustParseWithResolver(t *testing.T, input string, resolver tickle.Resolver) map[string]any {
+func mustParseWithResolver(t *testing.T, input string, resolver tkl.Resolver) map[string]any {
 	t.Helper()
 	m := make(map[string]any)
-	if err := tickle.ParseWithResolver([]byte(input), m, resolver); err != nil {
+	if err := tkl.ParseWithResolver([]byte(input), m, resolver); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	return m
@@ -211,7 +211,7 @@ b: "two"`
 func TestPlaceholderNilResolverErrors(t *testing.T) {
 	input := `a: $(X)`
 	m := make(map[string]any)
-	err := tickle.ParseWithResolver([]byte(input), m, nil)
+	err := tkl.ParseWithResolver([]byte(input), m, nil)
 	if err == nil {
 		t.Fatal("expected error for placeholder with nil resolver")
 	}
@@ -220,7 +220,7 @@ func TestPlaceholderNilResolverErrors(t *testing.T) {
 func TestPlaceholderUnresolved(t *testing.T) {
 	input := `a: $(MISSING)`
 	m := make(map[string]any)
-	err := tickle.ParseWithResolver([]byte(input), m, mapResolver(map[string]any{}))
+	err := tkl.ParseWithResolver([]byte(input), m, mapResolver(map[string]any{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestPlaceholderUnresolvedValues(t *testing.T) {
 
 	`
 	m := map[string]any{}
-	err := tickle.ParseWithResolver([]byte(input), m, mapResolver(map[string]any{}))
+	err := tkl.ParseWithResolver([]byte(input), m, mapResolver(map[string]any{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +258,7 @@ func TestPlaceholderUnresolvedValues(t *testing.T) {
 func TestPlaceholderUnsupportedTypeError(t *testing.T) {
 	input := `a: $(X)`
 	m := make(map[string]any)
-	err := tickle.ParseWithResolver([]byte(input), m, mapResolver(map[string]any{
+	err := tkl.ParseWithResolver([]byte(input), m, mapResolver(map[string]any{
 		"X": []int{1, 2, 3}, // unsupported type
 	}))
 	if err == nil {
@@ -269,7 +269,7 @@ func TestPlaceholderUnsupportedTypeError(t *testing.T) {
 func TestPlaceholderUnterminatedError(t *testing.T) {
 	input := `a: $(X`
 	m := make(map[string]any)
-	err := tickle.ParseWithResolver([]byte(input), m, mapResolver(map[string]any{}))
+	err := tkl.ParseWithResolver([]byte(input), m, mapResolver(map[string]any{}))
 	if err == nil {
 		t.Fatal("expected error for unterminated placeholder")
 	}
@@ -278,7 +278,7 @@ func TestPlaceholderUnterminatedError(t *testing.T) {
 func TestPlaceholderEmptyNameError(t *testing.T) {
 	input := `a: $()`
 	m := make(map[string]any)
-	err := tickle.ParseWithResolver([]byte(input), m, mapResolver(map[string]any{}))
+	err := tkl.ParseWithResolver([]byte(input), m, mapResolver(map[string]any{}))
 	if err == nil {
 		t.Fatal("expected error for empty placeholder name")
 	}
@@ -287,7 +287,7 @@ func TestPlaceholderEmptyNameError(t *testing.T) {
 func TestPlaceholderInvalidCharError(t *testing.T) {
 	input := `a: $(X Y)` // space is not a valid placeholder character
 	m := make(map[string]any)
-	err := tickle.ParseWithResolver([]byte(input), m, mapResolver(map[string]any{}))
+	err := tkl.ParseWithResolver([]byte(input), m, mapResolver(map[string]any{}))
 	if err == nil {
 		t.Fatal("expected error for invalid placeholder name character")
 	}
@@ -296,7 +296,7 @@ func TestPlaceholderInvalidCharError(t *testing.T) {
 func TestPlaceholderBareDollarError(t *testing.T) {
 	input := `a: $X` // not a valid placeholder (missing parentheses)
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for bare dollar sign")
 	}

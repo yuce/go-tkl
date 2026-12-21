@@ -1,11 +1,11 @@
-package tickle_test
+package tkl_test
 
 import (
 	"strings"
 	"testing"
 	"time"
 
-	"codeberg.org/yuce/go-tickle"
+	"github.com/yuce/go-tkl"
 )
 
 func TestDefaultPlaceholderString(t *testing.T) {
@@ -14,7 +14,7 @@ component: {
     data_source: $(source)
 }`
 	m := make(map[string]any)
-	if err := tickle.Parse([]byte(input), m); err != nil {
+	if err := tkl.Parse([]byte(input), m); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	component, ok := m["component"].(map[string]any)
@@ -32,7 +32,7 @@ server: {
     port: $(port)
 }`
 	m := make(map[string]any)
-	if err := tickle.Parse([]byte(input), m); err != nil {
+	if err := tkl.Parse([]byte(input), m); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	server, ok := m["server"].(map[string]any)
@@ -50,7 +50,7 @@ app: {
     debug: $(debug)
 }`
 	m := make(map[string]any)
-	if err := tickle.Parse([]byte(input), m); err != nil {
+	if err := tkl.Parse([]byte(input), m); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	app, ok := m["app"].(map[string]any)
@@ -68,7 +68,7 @@ config: {
     ratio: $(ratio)
 }`
 	m := make(map[string]any)
-	if err := tickle.Parse([]byte(input), m); err != nil {
+	if err := tkl.Parse([]byte(input), m); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	config, ok := m["config"].(map[string]any)
@@ -86,7 +86,7 @@ server: {
     timeout: $(timeout)
 }`
 	m := make(map[string]any)
-	if err := tickle.Parse([]byte(input), m); err != nil {
+	if err := tkl.Parse([]byte(input), m); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	server, ok := m["server"].(map[string]any)
@@ -102,7 +102,7 @@ func TestDefaultPlaceholderInList(t *testing.T) {
 	input := `item = "hello"
 items: [$(item), 42]`
 	m := make(map[string]any)
-	if err := tickle.Parse([]byte(input), m); err != nil {
+	if err := tkl.Parse([]byte(input), m); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	items, ok := m["items"].([]any)
@@ -132,7 +132,7 @@ user: {
 		}
 		return nil, false
 	}
-	if err := tickle.ParseWithResolver([]byte(input), m, resolver); err != nil {
+	if err := tkl.ParseWithResolver([]byte(input), m, resolver); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	user, ok := m["user"].(map[string]any)
@@ -153,7 +153,7 @@ user: {
 	resolver := func(n string) (any, bool) {
 		return nil, false // resolver doesn't provide a value
 	}
-	if err := tickle.ParseWithResolver([]byte(input), m, resolver); err != nil {
+	if err := tkl.ParseWithResolver([]byte(input), m, resolver); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	user, ok := m["user"].(map[string]any)
@@ -169,7 +169,7 @@ func TestDefaultPlaceholderNilResolver(t *testing.T) {
 	input := `greeting = "hello world"
 msg: $(greeting)`
 	m := make(map[string]any)
-	if err := tickle.Parse([]byte(input), m); err != nil {
+	if err := tkl.Parse([]byte(input), m); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if m["msg"] != "hello world" {
@@ -187,7 +187,7 @@ server: {
     debug: $(debug)
 }`
 	m := make(map[string]any)
-	if err := tickle.Parse([]byte(input), m); err != nil {
+	if err := tkl.Parse([]byte(input), m); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	server, ok := m["server"].(map[string]any)
@@ -210,7 +210,7 @@ func TestDefaultPlaceholderReused(t *testing.T) {
 a: $(base)
 b: $(base)`
 	m := make(map[string]any)
-	if err := tickle.Parse([]byte(input), m); err != nil {
+	if err := tkl.Parse([]byte(input), m); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if m["a"] != "prefix" {
@@ -225,7 +225,7 @@ func TestDefaultPlaceholderDuplicateError(t *testing.T) {
 	input := `name = "first"
 name = "second"`
 	m := make(map[string]any)
-	err := tickle.Parse([]byte(input), m)
+	err := tkl.Parse([]byte(input), m)
 	if err == nil {
 		t.Fatal("expected error for duplicate placeholder definition")
 	}
@@ -237,7 +237,7 @@ config: {
     opts: $(opts)
 }`
 	m := make(map[string]any)
-	if err := tickle.Parse([]byte(input), m); err != nil {
+	if err := tkl.Parse([]byte(input), m); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	config, ok := m["config"].(map[string]any)
@@ -262,7 +262,7 @@ config: {
     items: $(items)
 }`
 	m := make(map[string]any)
-	if err := tickle.Parse([]byte(input), m); err != nil {
+	if err := tkl.Parse([]byte(input), m); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	config, ok := m["config"].(map[string]any)
@@ -287,7 +287,7 @@ config: {
     cmd: $(cmd)
 }`
 	m := make(map[string]any)
-	if err := tickle.Parse([]byte(input), m); err != nil {
+	if err := tkl.Parse([]byte(input), m); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	config, ok := m["config"].(map[string]any)
@@ -303,7 +303,7 @@ func TestDefaultPlaceholderNotInOutput(t *testing.T) {
 	input := `name = "default"
 key: $(name)`
 	m := make(map[string]any)
-	if err := tickle.Parse([]byte(input), m); err != nil {
+	if err := tkl.Parse([]byte(input), m); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	// The default definition itself should not appear in the output
@@ -324,7 +324,7 @@ server: {
 }
 other: "value"`
 	m := make(map[string]any)
-	if err := tickle.Parse([]byte(input), m); err != nil {
+	if err := tkl.Parse([]byte(input), m); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	server, ok := m["server"].(map[string]any)
@@ -347,7 +347,7 @@ func TestDefaultPlaceholderWithComma(t *testing.T) {
 key1: $(a)
 key2: $(b)`
 	m := make(map[string]any)
-	if err := tickle.Parse([]byte(input), m); err != nil {
+	if err := tkl.Parse([]byte(input), m); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if m["key1"] != "x" {
@@ -362,7 +362,7 @@ func TestDefaultPlaceholderUnderscoreAndDigits(t *testing.T) {
 	input := `my_var_1 = 42
 result: $(my_var_1)`
 	m := make(map[string]any)
-	if err := tickle.Parse([]byte(input), m); err != nil {
+	if err := tkl.Parse([]byte(input), m); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if m["result"] != int64(42) {
@@ -388,7 +388,7 @@ func TestDefaultPlaceholderFormatStringRejected(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			m := make(map[string]any)
-			err := tickle.Parse([]byte(tc.input), m)
+			err := tkl.Parse([]byte(tc.input), m)
 			if err == nil {
 				t.Fatalf("expected an error, got none (output: %#v)", m)
 			}
@@ -406,7 +406,7 @@ func TestDefaultPlaceholderFormatStringRejectedWithResolver(t *testing.T) {
 	input := "name = \"John\"\nx = f\"hi $(name)\"\na: f\"$(x)!\""
 	m := make(map[string]any)
 	resolver := func(name string) (any, bool) { return "Jane", name == "name" }
-	err := tickle.ParseWithResolver([]byte(input), m, resolver)
+	err := tkl.ParseWithResolver([]byte(input), m, resolver)
 	if err == nil {
 		t.Fatalf("expected an error, got none (output: %#v)", m)
 	}
