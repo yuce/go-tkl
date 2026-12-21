@@ -20,6 +20,7 @@ import (
 	mapVal     *Map
 	listVal    *List
 	entry      *MapEntry
+	keyEntry   *keyEntry
 	entries    []*MapEntry
 	values     []*value
 	dottedKey  *DottedKey
@@ -45,7 +46,8 @@ import (
 %type <val>       value default_value
 %type <listVal>   list_contents
 %type <entries>   statements
-%type <entry>     statement key_value_pair key_value_format
+%type <entry>     statement key_value_format
+%type <keyEntry>  key_value_pair
 %type <values>    list_items
 %type <dottedKey> dotted_key
 %type <keyParts>  key_parts
@@ -84,11 +86,13 @@ statements:
 statement:
 	key_value_pair
 	{
-		if err := setDottedKey(yylex.(*Lexer).root, $1.Key, $1.value, $1.location); err != nil {
+		// The entry is already stored in the root map, so the statement itself
+		// carries no value; like the other alternatives it yields a placeholder.
+		if err := setKeyPath(yylex.(*Lexer).root, $1.parts, $1.value, $1.location); err != nil {
 			yylex.Error(err.Error())
 			return 1
 		}
-		$$ = $1
+		$$ = &MapEntry{location: $1.location}
 	}
 	| key_value_format
 	{
@@ -107,22 +111,32 @@ statement:
 key_value_format:
 	dotted_key COLON FORMAT
 	{
-		slot := yylex.(*Lexer).registerFormat($3.fs, $3.loc)
-		if err := setDottedKeyDeferred(yylex.(*Lexer).root, $1, slot); err != nil {
+		lexer := yylex.(*Lexer)
+		slot := lexer.registerFormat($3.fs, $3.loc)
+		if err := validateKeyParts($1.Parts, $1.Location); err != nil {
 			yylex.Error(err.Error())
 			return 1
 		}
-		$$ = &MapEntry{location: yylex.(*Lexer).location()}
+		if err := setValueAt(lexer.root, $1.Parts, slot, $1.Location); err != nil {
+			yylex.Error(err.Error())
+			return 1
+		}
+		$$ = &MapEntry{location: lexer.location()}
 	}
 	;
 
 // key_value_pair is a single entry. A nil value marks an entry whose placeholder
 // could not be resolved and which must therefore be dropped.
+//
+// The parts of the key are carried along rather than flattened into a single
+// string: a quoted part is a key of its own, so a dot inside it must not be
+// mistaken for a nesting separator. Flattening and re-splitting would lose that
+// distinction and would make the meaning of "a.b" depend on the quotes.
 key_value_pair:
 	dotted_key COLON value
 	{
-		$$ = &MapEntry{
-			Key:      joinDottedKey($1),
+		$$ = &keyEntry{
+			parts:    $1.Parts,
 			value:    $3,
 			location: $1.Location,
 		}
@@ -140,13 +154,37 @@ placeholder_default:
 			yylex.Error(fmt.Sprintf("duplicate placeholder definition: %q", $1))
 			return 1
 		}
-		lexer.defaults[$1] = $3
+		// A format string is rejected as a default value: it is rendered once the
+		// whole file has been parsed, which is after every placeholder - including
+		// the ones this default would feed - has already consumed it, so there is
+		// no rendering order that could make it work.
+		//
+		// A placeholder default is fine: `x = $(y)` names another placeholder,
+		// and the chain is followed when the default is looked up.
+		if $3 != nil && $3.typ == typeFormat && !$3.rendered {
+			yylex.Error(fmt.Sprintf("placeholder default %q cannot be a format string", $1))
+			return 1
+		}
+		// A default value that is itself a placeholder is stored detached from
+		// the use site it was read as. A placeholder in a value position is
+		// registered as a use site, carrying the place in the tree - and so the
+		// callback that installs its result - of the entry it was written in,
+		// which a definition does not have. Storing that value would both
+		// register a use that was never written and let the definition and the
+		// use resolve into each other.
+		stored := $3
+		if stored.pendingPlaceholder() {
+			// Drop the registration of the use site this value was read as.
+			if last := len(lexer.pendingPlaceholders) - 1; last >= 0 && lexer.pendingPlaceholders[last] == stored {
+				lexer.pendingPlaceholders = lexer.pendingPlaceholders[:last]
+			}
+			stored = &value{typ: typePlaceholder, name: stored.name, location: stored.location}
+		}
+		lexer.defaults[$1] = stored
 	}
 	;
 
-// default_value is the right hand side of a placeholder default definition. A
-// format string is not accepted there: defaults are consumed eagerly by later
-// placeholders whereas a format string is rendered at the end of parsing.
+// default_value is the right hand side of a placeholder default definition.
 default_value:
 	value
 	;
@@ -172,6 +210,10 @@ key_parts:
 	}
 	;
 
+// A bare key is an IDENT or a STRING only. "true" and "false" lex as BOOL
+// wherever they appear, so accepting BOOL here would make them keys while
+// they are documented to be boolean values; to use the word as a key it has
+// to be quoted ("true": 1).
 key:
 	IDENT
 	{
@@ -180,14 +222,6 @@ key:
 	| STRING
 	{
 		$$ = $1
-	}
-	| BOOL
-	{
-		if $1 {
-			$$ = "true"
-		} else {
-			$$ = "false"
-		}
 	}
 	;
 
@@ -218,13 +252,9 @@ value:
 	}
 	| PLACEHOLDER
 	{
-		lexer := yylex.(*Lexer)
-		v, err := lexer.resolvePlaceholder($1)
-		if err != nil {
-			yylex.Error(err.Error())
-			return 1
-		}
-		$$ = v
+		// The placeholder is resolved once the whole file has been parsed, so a
+		// default value defined further down is visible to it.
+		$$ = yylex.(*Lexer).registerPlaceholder($1, yylex.(*Lexer).location())
 	}
 	| FORMAT
 	{
@@ -252,7 +282,7 @@ map_contents:
 	key_value_pair
 	{
 		m := newMap()
-		if err := setDottedKey(m, $1.Key, $1.value, $1.location); err != nil {
+		if err := setKeyPath(m, $1.parts, $1.value, $1.location); err != nil {
 			yylex.Error(err.Error())
 			return 1
 		}
@@ -260,7 +290,7 @@ map_contents:
 	}
 	| map_contents key_value_pair
 	{
-		if err := setDottedKey($1, $2.Key, $2.value, $2.location); err != nil {
+		if err := setKeyPath($1, $2.parts, $2.value, $2.location); err != nil {
 			yylex.Error(err.Error())
 			return 1
 		}
@@ -268,21 +298,13 @@ map_contents:
 	}
 	| map_contents COMMA key_value_pair
 	{
-		if err := setDottedKey($1, $3.Key, $3.value, $3.location); err != nil {
+		if err := setKeyPath($1, $3.parts, $3.value, $3.location); err != nil {
 			yylex.Error(err.Error())
 			return 1
 		}
 		$$ = $1
 	}
 	;
-
-// map_format is no longer needed since value includes FORMAT directly.
-// Map literals with format entries are handled by map_contents via key_value_pair.
-// The setDottedKey function detects pending format values and calls setDottedKeyDeferred.
-
-// map_entries is no longer needed.
-
-// inline_format is no longer needed since format entries are handled by key_value_pair.
 
 list_contents:
 	list_items
@@ -313,16 +335,46 @@ list_items:
 
 %%
 
-// joinDottedKey joins dotted key parts with dots
-func joinDottedKey(dk *DottedKey) string {
-	if len(dk.Parts) == 1 {
-		return dk.Parts[0]
+// keyEntry is a key-value pair awaiting storage, together with the parts of its
+// key as the grammar saw them. The parts are kept separate rather than joined
+// into one string: a quoted part such as "a.b" is a single key, and joining then
+// re-splitting would turn its dot into a nesting separator.
+type keyEntry struct {
+	parts    []string
+	value    *value
+	location Location
+}
+
+// setKeyPath stores v inside m under the given key path. The path comes straight
+// from the grammar, so its parts are exactly the keys written in the source:
+// unquoted parts are nested by the dots between them, while a quoted part is one
+// key and keeps its dots.
+//
+// A nil value comes from a placeholder whose name could not be resolved: such an
+// entry is dropped from its enclosing map, so nothing is stored.
+func setKeyPath(m *Map, parts []string, v *value, loc Location) error {
+	if v == nil {
+		return nil
 	}
-	result := dk.Parts[0]
-	for i := 1; i < len(dk.Parts); i++ {
-		result += "." + dk.Parts[i]
+	if err := validateKeyParts(parts, loc); err != nil {
+		return err
 	}
-	return result
+	return setValueAt(m, parts, v, loc)
+}
+
+// validateKeyParts reports an empty key part, which has no representation in the
+// output map. It cannot happen for bare keys, since a bare key is at least one
+// character long, but a quoted key may be written as "".
+func validateKeyParts(parts []string, loc Location) error {
+	for _, part := range parts {
+		if part == "" {
+			return &ParseError{
+				Message:  "empty key",
+				Location: loc,
+			}
+		}
+	}
+	return nil
 }
 
 // registerListItems associates each pending format value in a freshly built list
@@ -334,132 +386,113 @@ func registerListItems(list *List, items []*value) {
 			continue
 		}
 		index := i
-		item.replace = func(text string, dropped bool) {
+		item.replace = func(resolved *value, dropped bool) {
 			if dropped {
 				list.markRemoved(index)
 				return
 			}
-			item.render(text)
+			if item.pendingPlaceholder() {
+				item.resolve(resolved)
+				return
+			}
+			item.render(resolved.str)
 		}
 	}
 }
 
-// setDottedKey sets a value at a dotted key path in a map. A nil value comes
-// from a placeholder whose name could not be resolved: such an entry is dropped
-// from its enclosing map, so nothing is stored. A pending format value is
-// reserved through setDottedKeyDeferred, which fills it in once the whole file
-// has been read.
-func setDottedKey(m *Map, key string, v *value, loc Location) error {
-	if v == nil {
-		return nil
-	}
-	parts := splitDottedKey(key)
-	if v.pending() {
-		return setDottedKeyDeferred(m, &DottedKey{Parts: parts, Location: loc}, v)
-	}
 
-	if len(parts) == 1 {
-		// Simple key
-		if m.has(key) {
-			existing, _ := m.get(key)
-			if existing.typ != v.typ {
-				return &TypeError{Key: key, Location: loc}
-			}
-			// For maps, we need to merge
-			if v.typ == typeMap {
-				return mergeMap(existing.m, v.m, loc)
-			}
-			return &DuplicateKeyError{Key: key, Location: loc}
-		}
-		m.index[key] = len(m.Entries)
-		m.Entries = append(m.Entries, &MapEntry{Key: key, value: v, location: loc})
-		return nil
-	}
 
-	// Dotted key - need to create/navigate nested maps
+// setValueAt sets a value at a key path inside m. The intermediate maps of the
+// path are created when they do not exist yet. The last part of the path
+// addresses a leaf, which is merged into when both the existing and the incoming
+// value are maps, and reported as a duplicate key otherwise: a leaf key is never
+// silently overwritten, whatever kind of value it holds.
+//
+// A pending value is wired up through bindSlot, which is how the resolver finds
+// the place to put the resolved value once the whole file has been read.
+func setValueAt(m *Map, parts []string, v *value, loc Location) error {
 	current := m
-	for i := 0; i < len(parts)-1; i++ {
-		part := parts[i]
-		if current.has(part) {
-			existing, _ := current.get(part)
-			if existing.typ != typeMap {
-				return &TypeError{Key: part, Location: loc}
-			}
-			current = existing.m
-		} else {
-			// Create new nested map
+	for _, part := range parts[:len(parts)-1] {
+		existing, ok := current.get(part)
+		if !ok {
 			nested := newMap()
-			newVal := newMapValue(nested, loc)
-			current.index[part] = len(current.Entries)
-			current.Entries = append(current.Entries, &MapEntry{Key: part, value: newVal, location: loc})
+			current.set(part, newMapValue(nested, loc), loc)
 			current = nested
+			continue
 		}
+		if existing.typ != typeMap {
+			return &TypeError{Key: part, Location: loc}
+		}
+		current = existing.m
 	}
 
-	// Set the final key
-	finalKey := parts[len(parts)-1]
-	if current.has(finalKey) {
-		existing, _ := current.get(finalKey)
-		if existing.typ != v.typ {
-			return &TypeError{Key: finalKey, Location: loc}
+	leaf := parts[len(parts)-1]
+	existing, ok := current.get(leaf)
+	if !ok {
+		current.set(leaf, v, loc)
+		if v.pending() {
+			bindSlot(current, leaf, v)
 		}
-		if v.typ == typeMap {
-			return mergeMap(existing.m, v.m, loc)
-		}
-		return &DuplicateKeyError{Key: key, Location: loc}
+		return nil
 	}
-	current.index[finalKey] = len(current.Entries)
-	current.Entries = append(current.Entries, &MapEntry{Key: finalKey, value: v, location: loc})
-	return nil
+
+	if existing.typ == typeMap && v.typ == typeMap {
+		return mergeMap(existing.m, v.m, loc)
+	}
+	if !clash(existing, v) {
+		// Both sides hold values that can end up being the same kind of value,
+		// so the key is specified more than once. A format string counts as the
+		// string it renders to, which is what makes this a duplicate key rather
+		// than a type error.
+		return &DuplicateKeyError{Key: leaf, Location: loc}
+	}
+	return &TypeError{Key: leaf, Location: loc}
 }
 
-// setDottedKeyDeferred reserves an entry for a format string at the given dotted
-// key path and wires up the callback through which the renderer installs the
-// resolved text, or removes the entry when a placeholder has no value. root is
-// the map that owns the top level of the path.
-func setDottedKeyDeferred(root *Map, dk *DottedKey, slot *value) error {
-	parts := dk.Parts
-	loc := slot.location
-
-	current := root
-	for i := 0; i < len(parts)-1; i++ {
-		part := parts[i]
-		if current.has(part) {
-			existing, _ := current.get(part)
-			if existing.typ != typeMap {
-				return &TypeError{Key: part, Location: loc}
-			}
-			current = existing.m
-		} else {
-			nested := newMap()
-			newVal := newMapValue(nested, loc)
-			current.index[part] = len(current.Entries)
-			current.Entries = append(current.Entries, &MapEntry{Key: part, value: newVal, location: loc})
-			current = nested
-		}
+// clash reports whether the two values held by the same key are of genuinely
+// different kinds, as opposed to merely being written differently.
+//
+// A pending value stands in for a value that is not known yet, so it is judged
+// by the kind of value it will end up holding rather than by the kind of token
+// it was written as. A format string always renders to a string, so it clashes
+// with a map or a list but not with any scalar. A placeholder may resolve to
+// anything, so it is judged the same way: a container is a kind it can never
+// become by being substituted, while any scalar is one it might become.
+func clash(a, b *value) bool {
+	if a.pending() || b.pending() {
+		return a.typ == typeMap || b.typ == typeMap ||
+			a.typ == typeList || b.typ == typeList
 	}
+	return a.typ != b.typ
+}
 
-	name := parts[len(parts)-1]
-	if entry, ok := current.entry(name); ok {
-		if !entry.value.pending() && entry.value.typ != typeMap {
-			return &DuplicateKeyError{Key: name, Location: loc}
-		}
-		// Overwrite the reserved entry so that only this format string renders here.
-		entry.value = slot
-	} else {
-		current.index[name] = len(current.Entries)
-		current.Entries = append(current.Entries, &MapEntry{Key: name, value: slot, location: loc})
+// set adds (or replaces) an entry under key, keeping the index in sync.
+func (m *Map) set(key string, v *value, loc Location) {
+	if idx, ok := m.index[key]; ok {
+		m.Entries[idx].value = v
+		return
 	}
+	m.index[key] = len(m.Entries)
+	m.Entries = append(m.Entries, &MapEntry{Key: key, value: v, location: loc})
+}
 
-	slot.replace = func(text string, dropped bool) {
+// bindSlot remembers the map m and the key it was just stored under, so that the
+// resolver knows where the resolved value of the pending value v belongs - and
+// which entry to remove when a placeholder has no value.
+func bindSlot(m *Map, key string, v *value) {
+	v.owner = m
+	v.ownerKey = key
+	v.replace = func(resolved *value, dropped bool) {
 		if dropped {
-			current.removeKeys(map[string]bool{name: true})
+			v.owner.remove(v.ownerKey)
 			return
 		}
-		slot.render(text)
+		if v.pendingPlaceholder() {
+			v.resolve(resolved)
+			return
+		}
+		v.render(resolved.str)
 	}
-	slot.rootKeys = append(slot.rootKeys, parts[0])
-	return nil
 }
 
 // splitDottedKey splits a dotted key into parts
@@ -482,30 +515,35 @@ func splitDottedKey(key string) []string {
 	return parts
 }
 
-// mergeMap merges source map into destination map. An entry holding an
-// unrendered format value adopts the incoming value; conversely a format value
-// in the source replaces whatever the destination holds.
+// mergeMap merges source into destination, both of which are the maps held by
+// the same key of their enclosing map. Every entry of source is stored at its
+// own key path, so that a key of source differing from one of destination only
+// in its nested parts extends the value already there instead of clashing with
+// it:
+//
+//	{x: 1} followed by {x: f|a} is a duplicate key, because x is a leaf in both
+//	maps, whereas {y: 1} followed by {z: f|a} yields {y: 1, z: "a"}.
 func mergeMap(dst, src *Map, loc Location) error {
 	for _, entry := range src.Entries {
-		if dstEntry, ok := dst.entry(entry.Key); ok {
-			if dstEntry.value.pending() || entry.value.pending() {
-				dstEntry.value = entry.value
-				continue
+		existing, ok := dst.get(entry.Key)
+		if !ok {
+			if err := setValueAt(dst, splitDottedKey(entry.Key), entry.value, entry.location); err != nil {
+				return err
 			}
-			if dstEntry.value.typ != entry.value.typ {
-				return &TypeError{Key: entry.Key, Location: loc}
-			}
-			if entry.value.typ == typeMap {
-				if err := mergeMap(dstEntry.value.m, entry.value.m, loc); err != nil {
-					return err
-				}
-			} else {
-				return &DuplicateKeyError{Key: entry.Key, Location: loc}
-			}
-		} else {
-			dst.index[entry.Key] = len(dst.Entries)
-			dst.Entries = append(dst.Entries, entry)
+			continue
 		}
+		if existing.typ == typeMap && entry.value.typ == typeMap {
+			if err := mergeMap(existing.m, entry.value.m, loc); err != nil {
+				return err
+			}
+			continue
+		}
+		if clash(existing, entry.value) {
+			return &TypeError{Key: entry.Key, Location: loc}
+		}
+		// Both sides hold values that can end up being the same kind, so the
+		// key is specified more than once.
+		return &DuplicateKeyError{Key: entry.Key, Location: loc}
 	}
 	return nil
 }
@@ -566,10 +604,15 @@ func ParseWithResolver(input []byte, output map[string]any, resolver Resolver) e
 	return nil
 }
 
-// yyError is called by the parser when there's an error
+// yyError is called by the parser when there's an error.
+//
+// If the lexer already recorded an error, that error is the more specific one
+// and is kept: a lexer error makes it return 0, which the parser sees as end of
+// input and then reports as a generic syntax error. Overwriting it here would
+// replace the precise message (e.g. "invalid hex number") with a useless one.
 func (l *Lexer) Error(s string) {
-	l.err = &ParseError{
-		Message:  fmt.Sprintf("parse error at line %d, column %d: %s", l.line, l.col, s),
-		Location: l.location(),
+	if l.err != nil {
+		return
 	}
+	l.err = atLocation(l.location(), s)
 }

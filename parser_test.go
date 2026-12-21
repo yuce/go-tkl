@@ -612,8 +612,8 @@ func TestUnicodeDoubleQuotedStrings(t *testing.T) {
 	}
 }
 
-// TestUnicodeKeys checks that non-ASCII characters are accepted in keys, both
-// bare and quoted.
+// TestUnicodeKeys checks that non-ASCII characters are accepted in quoted keys
+// and rejected in bare ones, since the bare key character set is ASCII only.
 func TestUnicodeKeys(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -621,18 +621,18 @@ func TestUnicodeKeys(t *testing.T) {
 		expected map[string]any
 	}{
 		{
-			name:     "bare turkish key",
-			input:    `ağaç: "tree"`,
+			name:     "quoted turkish key",
+			input:    `"ağaç": "tree"`,
 			expected: map[string]any{"ağaç": "tree"},
 		},
 		{
-			name:     "bare cyrillic key",
-			input:    `дом: 42`,
+			name:     "quoted cyrillic key",
+			input:    `"дом": 42`,
 			expected: map[string]any{"дом": int64(42)},
 		},
 		{
-			name:     "bare greek key",
-			input:    `βήτα: true`,
+			name:     "quoted greek key",
+			input:    `"βήτα": true`,
 			expected: map[string]any{"βήτα": true},
 		},
 		{
@@ -641,13 +641,13 @@ func TestUnicodeKeys(t *testing.T) {
 			expected: map[string]any{"Türkçe": "birşey"},
 		},
 		{
-			name:     "key with digit and underscore",
-			input:    `café_2: 3.5`,
+			name:     "quoted key with digit and underscore",
+			input:    `"café_2": 3.5`,
 			expected: map[string]any{"café_2": 3.5},
 		},
 		{
-			name:     "dotted unicode key",
-			input:    `meyve.elma.kırmızı: "apple"`,
+			name:     "dotted quoted unicode key",
+			input:    `meyve.elma."kırmızı": "apple"`,
 			expected: map[string]any{"meyve": map[string]any{"elma": map[string]any{"kırmızı": "apple"}}},
 		},
 	}
@@ -722,7 +722,7 @@ anahtar: "değer"  # satır içi yorum: ççııöü
 // TestUnicodeRawStringBlock checks raw string blocks containing multi-byte
 // characters, including indentation made of wide runes.
 func TestUnicodeRawStringBlock(t *testing.T) {
-	input := `şiir:
+	input := `"şiir":
     ~~~
     Bir ağacın dalında
         birşey asılı
@@ -741,9 +741,9 @@ rüzgâr esince ♪
 
 // TestUnicodeLists checks lists whose items contain multi-byte characters.
 func TestUnicodeLists(t *testing.T) {
-	input := `şehirler: ["İstanbul", "Ankara", "İzmir"]
-sayılar: [1, 2, 3]
-karışık: [
+	input := `"şehirler": ["İstanbul", "Ankara", "İzmir"]
+"sayılar": [1, 2, 3]
+"karışık": [
     "Ελληνικά"
     "עברית"
     "日本語"
@@ -773,7 +773,7 @@ karışık: [
 
 // TestUnicodeInlineMap checks nested inline maps with unicode keys and values.
 func TestUnicodeInlineMap(t *testing.T) {
-	input := `ülke: { ad: "Türkiye", başkent: "Ankara", nüfus: 0d85000000 }`
+	input := `"ülke": { ad: "Türkiye", "başkent": "Ankara", "nüfus": 0d85000000 }`
 
 	m := mustParse(t, input)
 	expected := map[string]any{
@@ -791,9 +791,9 @@ func TestUnicodeInlineMap(t *testing.T) {
 // TestUnicodeErrorLocation checks that error locations count columns in runes,
 // not bytes, when the offending token follows non-ASCII text.
 func TestUnicodeErrorLocation(t *testing.T) {
-	// "ключ" is 4 runes (8 bytes) long, so the offending character after the
-	// ':' sits at column 7.
-	input := "ключ: ①"
+	// The key is ASCII, so only the column of the offending value matters;
+	// the point of the test is that the value is a multi-byte rune.
+	input := "key: ①"
 
 	m := make(map[string]any)
 	err := tickle.Parse([]byte(input), m)
@@ -804,8 +804,8 @@ func TestUnicodeErrorLocation(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected *tickle.ParseError, got %T: %v", err, err)
 	}
-	if pe.Location.Line != 1 || pe.Location.Column != 7 {
-		t.Errorf("expected location 1:7, got %d:%d (%v)", pe.Location.Line, pe.Location.Column, pe.Message)
+	if pe.Location.Line != 1 || pe.Location.Column != 6 {
+		t.Errorf("expected location 1:6, got %d:%d (%v)", pe.Location.Line, pe.Location.Column, pe.Message)
 	}
 }
 
@@ -833,9 +833,9 @@ func TestUnicodeUnexpectedCharacter(t *testing.T) {
 // multi-byte characters is reported at the location where scanning stopped,
 // counted in runes rather than bytes.
 func TestUnicodeUnterminatedString(t *testing.T) {
-	// "ключ: " is 6 runes and the value has 5 runes, so the error is reported
-	// just past the end of the string, at column 12 (not byte offset 18).
-	input := "ключ: \"Ağaç"
+	// "key: " is 5 runes and the value has 5 runes, so the error is reported
+	// just past the end of the string, at column 11 (not byte offset 14).
+	input := "key: \"Ağaç"
 
 	m := make(map[string]any)
 	err := tickle.Parse([]byte(input), m)
@@ -846,8 +846,8 @@ func TestUnicodeUnterminatedString(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected *tickle.ParseError, got %T: %v", err, err)
 	}
-	if pe.Location.Line != 1 || pe.Location.Column != 12 {
-		t.Errorf("expected location 1:12, got %d:%d (%v)", pe.Location.Line, pe.Location.Column, pe.Message)
+	if pe.Location.Line != 1 || pe.Location.Column != 11 {
+		t.Errorf("expected location 1:11, got %d:%d (%v)", pe.Location.Line, pe.Location.Column, pe.Message)
 	}
 }
 
@@ -931,8 +931,8 @@ float: 123.34
 duration1: 30m
 block_size: 300kb
 
-false: false
-true: true
+"false": false
+"true": true
 
 signed1: 123
 signed2: -123

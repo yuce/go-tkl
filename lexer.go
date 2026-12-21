@@ -6,23 +6,26 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 )
 
 // Lexer tokenizes Tickle configuration input
 type Lexer struct {
-	input          string
-	pos            int
-	line           int
-	col            int
-	result         *Map
-	root           *Map
-	err            error
-	lastTok        int
-	resolver       Resolver
-	defaults       map[string]*value
-	pendingFormats []*value
+	input               string
+	pos                 int
+	line                int
+	col                 int
+	result              *Map
+	root                *Map
+	err                 error
+	lastTok             int
+	resolver            Resolver
+	defaults            map[string]*value
+	pendingFormats      []*value
+	pendingPlaceholders []*value
+	// resolving names the defaults whose placeholder chain is currently being
+	// followed, so that a cycle is reported rather than looped over.
+	resolving map[string]bool
 }
 
 // NewLexer creates a new Lexer
@@ -204,9 +207,11 @@ func (l *Lexer) Lex(lval *yySymType) int {
 		return l.lexNumber(lval)
 	}
 
-	// Identifiers, keywords and format strings. Identifiers may contain any
-	// Unicode letter or digit, but must start with a letter or underscore.
-	if unicode.IsLetter(r) || r == '_' {
+	// Identifiers, keywords and default placeholder names. A bare (unquoted)
+	// key is restricted to the ASCII character set, so it starts with an ASCII
+	// letter or an underscore; any other character has to be quoted (see
+	// isBareKeyStart).
+	if isBareKeyStart(r) {
 		return l.lexIdentOrFormat(lval)
 	}
 
@@ -241,13 +246,16 @@ func (l *Lexer) isFormatIntroducer(offset int) bool {
 	return r == '~' && l.peekN(offset+1) == '~' && l.peekN(offset+2) == '~'
 }
 
-// lexFormatString lexes a format string: an "f"/"F" prefix followed by a quoted
+// lexFormatString lexes a format string: an "f" prefix followed by a quoted
 // string, a pipe string or a raw string block. Placeholder references of the
 // form $(NAME) inside the literal text are recognised and returned as a FORMAT
 // token whose parts are stored in lval.fmt.
+//
+// Only the lowercase "f" is a prefix; an uppercase "F" is an ordinary letter, so
+// F"..." is a syntax error and F is still a valid bare key.
 func (l *Lexer) lexFormatString(lval *yySymType) int {
 	startLoc := l.location()
-	l.advance() // consume f / F
+	l.advance() // consume the f prefix
 
 	var (
 		parts []formatPart
@@ -385,7 +393,13 @@ func (l *Lexer) scanQuoted(quote rune) ([]formatPart, error) {
 				sb.WriteString("$(")
 				continue
 			}
-			sb.WriteRune(unescapeRune(escaped))
+			if !isEscapeRune(escaped) {
+				return nil, &ParseError{
+					Message:  fmt.Sprintf("invalid escape sequence: \\%c", escaped),
+					Location: l.location(),
+				}
+			}
+			sb.WriteRune(escapeRune(escaped))
 			continue
 		}
 		sb.WriteRune(l.advance())
@@ -395,8 +409,13 @@ func (l *Lexer) scanQuoted(quote rune) ([]formatPart, error) {
 	return parts, nil
 }
 
-// unescapeRune returns the character produced by a backslash escape.
-func unescapeRune(escaped rune) rune {
+// escapeRune returns the character produced by a backslash escape. Only the
+// escape sequences listed in the spec are recognised: \\n, \\t, \\r and the
+// escapes of the quote characters themselves, which keep the quote. Anything
+// else is not an escape; it is the caller's job to reject it. A backslash
+// before any other character is an error rather than a silent drop of the
+// backslash.
+func escapeRune(escaped rune) rune {
 	switch escaped {
 	case 'n':
 		return '\n'
@@ -405,9 +424,21 @@ func unescapeRune(escaped rune) rune {
 	case 'r':
 		return '\r'
 	default:
-		// \\, \", \' and unknown escapes keep the character itself
+		// \\, \" and \' keep the character itself
 		return escaped
 	}
+}
+
+// isEscapeRune reports whether c may follow a backslash in a quoted string.
+// A backslash before '$(' in a quoted format string is handled separately as
+// the escaped placeholder introducer; anywhere else, and in a plain string,
+// '\$' is not an escape.
+func isEscapeRune(c rune) bool {
+	switch c {
+	case 'n', 't', 'r', '\\', '"', '\'':
+		return true
+	}
+	return false
 }
 
 // scanPipe reads the rest of the line as a pipe-style format string. Leading
@@ -569,17 +600,18 @@ func (l *Lexer) lexPlaceholder(lval *yySymType) int {
 // It first checks the resolver (if present), then falls back to the defaults map.
 // If no value is found and no resolver is set, it returns an error.
 // If no value is found but a resolver is set, it returns nil (entry will be removed).
-func (l *Lexer) resolvePlaceholder(name string) (*value, error) {
+//
+// loc is the location reported by an error about this placeholder: the use site
+// for a placeholder in the tree, and the placeholder's own position for one used
+// as a default value.
+func (l *Lexer) resolvePlaceholder(name string, loc Location) (*value, error) {
 	// First check the resolver
 	if l.resolver != nil {
 		v, ok := l.resolver(name)
 		if ok {
-			val, err := newValueFromAny(v, l.location())
+			val, err := newValueFromAny(v, loc)
 			if err != nil {
-				return nil, &ParseError{
-					Message:  fmt.Sprintf("invalid value for placeholder %q: %v", name, err),
-					Location: l.location(),
-				}
+				return nil, atLocation(loc, fmt.Sprintf("invalid value for placeholder %q: %v", name, err))
 			}
 			return val, nil
 		}
@@ -587,15 +619,38 @@ func (l *Lexer) resolvePlaceholder(name string) (*value, error) {
 
 	// Check defaults defined in the file
 	if dv, ok := l.defaults[name]; ok {
+		// A default value may itself be a placeholder, as in
+		//
+		//	a = $(b)
+		//	b = 1
+		//
+		// so the default is followed until it holds an ordinary value. This
+		// happens at resolution time rather than during parsing, which is what
+		// lets the chain be written in any order.
+		if dv.pendingPlaceholder() {
+			if l.resolving[dv.name] {
+				return nil, atLocation(loc, fmt.Sprintf("placeholder default %q refers to itself", dv.name))
+			}
+			if l.resolving == nil {
+				l.resolving = make(map[string]bool)
+			}
+			l.resolving[dv.name] = true
+			next, err := l.resolvePlaceholder(dv.name, dv.location)
+			delete(l.resolving, dv.name)
+			if err != nil {
+				return nil, err
+			}
+			if next == nil {
+				return nil, nil
+			}
+			return next, nil
+		}
 		return dv, nil
 	}
 
 	// No value found
 	if l.resolver == nil {
-		return nil, &ParseError{
-			Message:  fmt.Sprintf("unresolved placeholder: $(%s)", name),
-			Location: l.location(),
-		}
+		return nil, atLocation(loc, fmt.Sprintf("unresolved placeholder: $(%s)", name))
 	}
 	return nil, nil
 }
@@ -628,22 +683,14 @@ func (l *Lexer) lexString(lval *yySymType, quote rune) int {
 		if r == '\\' {
 			l.advance() // consume backslash
 			escaped := l.advance()
-			switch escaped {
-			case 'n':
-				sb.WriteRune('\n')
-			case 't':
-				sb.WriteRune('\t')
-			case 'r':
-				sb.WriteRune('\r')
-			case '\\':
-				sb.WriteRune('\\')
-			case '"':
-				sb.WriteRune('"')
-			case '\'':
-				sb.WriteRune('\'')
-			default:
-				sb.WriteRune(escaped)
+			if !isEscapeRune(escaped) {
+				l.err = &ParseError{
+					Message:  fmt.Sprintf("invalid escape sequence: \\%c", escaped),
+					Location: l.location(),
+				}
+				return 0
 			}
+			sb.WriteRune(escapeRune(escaped))
 			continue
 		}
 		sb.WriteRune(l.advance())
@@ -769,42 +816,34 @@ func (l *Lexer) readRawBlock() (string, error) {
 		rawLines = append(rawLines, strings.TrimRight(expanded, "\r"))
 	}
 
-	// Handle backslash continuation: merge lines ending with \ (not \\)
+	// Apply backslash continuations. A line ending with a single backslash has
+	// the newline that follows it removed, merging it with the line below -
+	// which includes a blank line, whose content is empty but whose own newline
+	// still terminates the merged result. A blank line therefore never cancels a
+	// pending continuation; it is simply merged into the line above.
 	var result strings.Builder
-	var hasPrevBackslash bool
+	continued := false
 	for i, line := range rawLines {
-		if line == "" {
-			hasPrevBackslash = false
-			if result.Len() > 0 {
-				result.WriteRune('\n')
-			}
-			continue
+		if i > 0 && !continued {
+			result.WriteRune('\n')
 		}
 
-		if i > 0 {
-			if !hasPrevBackslash {
-				result.WriteRune('\n')
-			}
-		}
-
-		// Check for escaped backslash at end of line: \\ at end
+		// A line ending in two backslashes is not a continuation: one of the
+		// backslashes is kept as a literal.
 		if strings.HasSuffix(line, "\\\\") {
-			// Escaped backslash: \\ at end -> keep as one backslash
 			line = line[:len(line)-1] // remove one backslash (\\ -> \)
-			hasPrevBackslash = false
 		} else if strings.HasSuffix(line, "\\") {
-			// Line continuation: remove backslash
-			line = line[:len(line)-1] // remove trailing backslash
-			hasPrevBackslash = true
+			line = line[:len(line)-1] // remove the trailing backslash
+			continued = true
 		} else {
-			hasPrevBackslash = false
+			continued = false
 		}
 
 		result.WriteString(line)
 	}
 
-	// Add trailing newline
-	if !hasPrevBackslash {
+	// Add trailing newline, unless the last line continued into nothing
+	if !continued {
 		result.WriteRune('\n')
 	}
 
@@ -814,20 +853,44 @@ func (l *Lexer) readRawBlock() (string, error) {
 // lexNumber lexes a number literal
 func (l *Lexer) lexNumber(lval *yySymType) int {
 	var sb strings.Builder
+	startPos := l.pos
 	startLoc := l.location()
 
-	// Handle sign
+	// Handle sign. A sign applies only to plain integers and floating point
+	// numbers: prefixed numbers (0x, 0o, 0d, 0b) and suffixed numbers (size and
+	// duration suffixes) are unsigned, so a sign in front of them is an error.
+	hasSign := l.peek() == '+' || l.peek() == '-'
 	sign := int64(1)
-	if l.peek() == '+' {
+	if hasSign {
+		if l.peek() == '-' {
+			sign = -1
+		}
 		l.advance()
-	} else if l.peek() == '-' {
-		sign = -1
-		l.advance()
+	}
+
+	// The literal as it was written, used to quote the offending input in error
+	// messages.
+	literal := func() string {
+		return l.input[startPos:l.pos]
 	}
 
 	// Check for hex, octal, binary, or decimal prefix
 	if l.peek() == '0' {
 		next := l.peekN(1)
+		if isNumberPrefix(next) && hasSign {
+			// Consume the prefix so the reported literal is the whole
+			// offending number, not just the sign.
+			l.advance() // 0
+			l.advance()
+			for isDigitOrPrefixDigit(l.peek(), next) {
+				l.advance()
+			}
+			l.err = &ParseError{
+				Message:  fmt.Sprintf("sign is not allowed on prefixed number %q: 0x, 0o, 0d and 0b numbers are unsigned", literal()),
+				Location: startLoc,
+			}
+			return 0
+		}
 		if next == 'x' || next == 'X' {
 			// Hexadecimal
 			l.advance() // 0
@@ -894,33 +957,95 @@ func (l *Lexer) lexNumber(lval *yySymType) int {
 		}
 	}
 
-	// Read the number digits
-	hasDecimal := false
-	for {
-		r := l.peek()
-		if isDigit(r) {
-			sb.WriteRune(l.advance())
-		} else if r == '.' && !hasDecimal {
-			// Check if next char is a digit (not a key separator)
-			if isDigit(l.peekN(1)) {
-				hasDecimal = true
-				sb.WriteRune(l.advance())
-			} else {
-				break
-			}
-		} else {
-			break
-		}
-	}
-
-	numStr := sb.String()
-	if numStr == "" {
+	// Read the number. A leading digit is mandatory, so ".5" is not a
+	// number and stays available to the key syntax, and "1." is an error
+	// rather than a silent 1. The dot belongs to the number only when a
+	// digit follows it, so "1.5.2" is not swallowed whole.
+	//
+	// Leading zeroes are not allowed: "0" itself, and a prefixed number
+	// such as 0x1f, are the only forms that start with a zero. Reading
+	// "0123" as 123 would silently accept an ambiguous literal (octal?)
+	// instead of reporting it, so it is an error at the zero.
+	if !isDigit(l.peek()) {
 		l.err = &ParseError{Message: "expected number", Location: startLoc}
 		return 0
 	}
+	if l.peek() == '0' {
+		l.advance() // consume the zero itself
+		sb.WriteRune('0')
+		if isDigit(l.peek()) {
+			// Consume the rest so the reported literal is the whole
+			// offending number, not just the zero.
+			for isDigit(l.peek()) {
+				l.advance()
+			}
+			l.err = &ParseError{
+				Message:  fmt.Sprintf("leading zeroes are not allowed in number %q", literal()),
+				Location: startLoc,
+			}
+			return 0
+		}
+		// A bare zero: the dot and exponent handling below apply to it
+		// like any other digit run ("0.5", "0e3").
+	} else {
+		for isDigit(l.peek()) {
+			sb.WriteRune(l.advance())
+		}
+	}
+
+	hasDecimal := false
+	if l.peek() == '.' && isDigit(l.peekN(1)) {
+		sb.WriteRune(l.advance())
+		hasDecimal = true
+		for isDigit(l.peek()) {
+			sb.WriteRune(l.advance())
+		}
+	}
+
+	// Optional exponent: 1e3, 1.5E-2. The exponent is part of the same literal,
+	// so it is subject to the same sign and suffix rules as the mantissa:
+	// "1e3kb" is a suffixed number, not a float.
+	//
+	// "e" only starts an exponent when a digit follows it, so that the exabyte
+	// suffix (1eb) and bare keys such as e and ms keep working.
+	if r := l.peek(); (r == 'e' || r == 'E') && hasExponentDigits(l.pos, l.input) {
+		sb.WriteRune(l.advance())
+		if r := l.peek(); r == '+' || r == '-' {
+			sb.WriteRune(l.advance())
+		}
+		for isDigit(l.peek()) {
+			sb.WriteRune(l.advance())
+		}
+		// A number with an exponent is a floating point number even when it has
+		// no decimal point (1e3), which is also what makes strconv.ParseFloat
+		// accept it.
+		hasDecimal = true
+	}
+
+	numStr := sb.String()
 
 	// Check for suffix
 	suffix := l.readSuffix()
+
+	// Size and duration suffixes apply only to integers: the value of a
+	// suffixed number is multiplied by the suffix multiplier and kept as an
+	// unsigned integer (or a duration), so a fractional value cannot be
+	// represented. Check the fractional case first, because it is the more
+	// fundamental of the two problems ("-1.5h" is not a duration either way).
+	if suffix != "" && hasDecimal {
+		l.err = &ParseError{
+			Message:  fmt.Sprintf("floating point number %q cannot have a %q suffix: suffixed numbers must be integers", literal(), suffix),
+			Location: startLoc,
+		}
+		return 0
+	}
+	if suffix != "" && hasSign {
+		l.err = &ParseError{
+			Message:  fmt.Sprintf("sign is not allowed on suffixed number %q (suffixed numbers are unsigned integers)", literal()),
+			Location: startLoc,
+		}
+		return 0
+	}
 
 	if hasDecimal {
 		// Floating point number
@@ -971,15 +1096,38 @@ func (l *Lexer) lexNumber(lval *yySymType) int {
 	return INT64
 }
 
+// hasExponentDigits reports whether the letters starting at bytePos form an
+// exponent, that is, an "e" or "E" followed by digits (with an optional sign
+// before them). Only looking forward keeps the rule local to the number being
+// read: 1e3 is an exponent, 1eb is the exabyte suffix, and "a: e" is still a
+// bare key. An "e" with no digits behind it is not an exponent and is left for
+// the suffix or key syntax to handle.
+func hasExponentDigits(bytePos int, input string) bool {
+	if bytePos >= len(input) {
+		return false
+	}
+	i := bytePos + 1
+	if i < len(input) && (input[i] == '+' || input[i] == '-') {
+		i++
+	}
+	return i < len(input) && isDigit(rune(input[i]))
+}
+
 // readSuffix reads a potential suffix (kb, mb, gb, tb, pb, eb, ns, us, ms, s, m, h).
 // It only consumes ASCII bytes and leaves the position untouched when there is no
 // matching suffix.
+//
+// Only lowercase suffixes are recognised: the spec lists the suffixes in
+// lowercase and never says the spelling is case-insensitive, so 5KB is not a
+// kilobyte. Matching case-sensitively also keeps the position untouched on a
+// near-miss, so "k: 5KB" is reported as a syntax error rather than as a number
+// followed by junk.
 func (l *Lexer) readSuffix() string {
 	rest := l.input[l.pos:]
 
 	// Check for two-letter suffixes first
 	if len(rest) >= 2 {
-		two := strings.ToLower(rest[:2])
+		two := rest[:2]
 		switch two {
 		case "kb", "mb", "gb", "tb", "pb", "eb", "ns", "us", "ms":
 			l.advance()
@@ -990,7 +1138,7 @@ func (l *Lexer) readSuffix() string {
 
 	// Check for single-letter suffixes
 	if len(rest) >= 1 {
-		one := strings.ToLower(rest[:1])
+		one := rest[:1]
 		switch one {
 		case "s", "m", "h":
 			l.advance()
@@ -1001,9 +1149,10 @@ func (l *Lexer) readSuffix() string {
 	return ""
 }
 
-// isDurationSuffix checks if the suffix is a time duration suffix
+// isDurationSuffix checks if the suffix is a time duration suffix. The suffix
+// is always lowercase, since readSuffix only recognises lowercase suffixes.
 func isDurationSuffix(suffix string) bool {
-	switch strings.ToLower(suffix) {
+	switch suffix {
 	case "ns", "us", "ms", "s", "m", "h":
 		return true
 	default:
@@ -1013,7 +1162,7 @@ func isDurationSuffix(suffix string) bool {
 
 // getDurationMultiplier returns the time.Duration multiplier for a duration suffix
 func getDurationMultiplier(suffix string) time.Duration {
-	switch strings.ToLower(suffix) {
+	switch suffix {
 	case "ns":
 		return time.Nanosecond
 	case "us":
@@ -1033,7 +1182,7 @@ func getDurationMultiplier(suffix string) time.Duration {
 
 // getSizeMultiplier returns the multiplier for a size suffix
 func getSizeMultiplier(suffix string) uint64 {
-	switch strings.ToLower(suffix) {
+	switch suffix {
 	case "kb":
 		return 1 << 10
 	case "mb":
@@ -1058,7 +1207,7 @@ func (l *Lexer) lexIdent(lval *yySymType) int {
 	var sb strings.Builder
 	for {
 		r := l.peek()
-		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' {
+		if isBareKeyChar(r) {
 			sb.WriteRune(l.advance())
 		} else {
 			break
@@ -1108,12 +1257,59 @@ func isPlaceholderChar(r rune) bool {
 		r == ':'
 }
 
+// isBareKeyStart reports whether r may start a bare (unquoted) key. The bare key
+// character set is ASCII only: the specification defines a bare key as consisting
+// of "only the lower-and-upper case letters, digits, and underscore". A
+// non-ASCII character such as ü is therefore not a bare key character, so
+// Türkçe: 1 is a syntax error and the key has to be quoted.
+func isBareKeyStart(r rune) bool {
+	return isASCIILetter(r) || r == '_'
+}
+
+// isBareKeyChar reports whether r may appear inside a bare (unquoted) key.
+func isBareKeyChar(r rune) bool {
+	return isASCIILetter(r) || isDigit(r) || r == '_'
+}
+
+// isASCIILetter reports whether r is an ASCII letter. Unicode letters are
+// deliberately excluded, matching the bare key rule; isDigit is ASCII-only for
+// the same reason.
+func isASCIILetter(r rune) bool {
+	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
+}
+
 // isDigit reports whether r is an ASCII digit. Unicode decimal digits (such as
 // Arabic-Indic or circled numbers) are deliberately excluded: they are not valid
-// in Tickle number literals, and treating them as digits would make it impossible
-// to use them in bare keys.
+// in Tickle number literals, and bare keys are ASCII-only to begin with.
 func isDigit(r rune) bool {
 	return r >= '0' && r <= '9'
+}
+
+// isNumberPrefix reports whether r introduces a prefixed number literal
+// (0x, 0o, 0d or 0b). Prefixed numbers are unsigned, so they may not be signed.
+func isNumberPrefix(r rune) bool {
+	switch r {
+	case 'x', 'X', 'o', 'O', 'd', 'D', 'b', 'B':
+		return true
+	default:
+		return false
+	}
+}
+
+// isDigitOrPrefixDigit reports whether r is a digit valid in a number prefixed
+// by prefix. It is only used to consume a signed prefixed number in full so that
+// error messages can quote it.
+func isDigitOrPrefixDigit(r, prefix rune) bool {
+	switch prefix {
+	case 'x', 'X':
+		return isHexDigit(r)
+	case 'o', 'O':
+		return isOctalDigit(r)
+	case 'b', 'B':
+		return isBinaryDigit(r)
+	default: // 'd', 'D'
+		return isDigit(r)
+	}
 }
 
 // isHexDigit checks if a rune is a hex digit

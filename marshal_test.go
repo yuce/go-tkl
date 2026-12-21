@@ -92,8 +92,11 @@ func TestMarshalPipeStringTrimmed(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if !strings.Contains(result, "| some string") {
-		t.Errorf("expected trimmed pipe string, got:\n%s", result)
+	// Pipe strings are trimmed when parsed back, so a string with leading or
+	// trailing whitespace is emitted as a quoted string to avoid data loss.
+	expected := "key: \"  some string  \"\n"
+	if result != expected {
+		t.Errorf("expected:\n%s\n\ngot:\n%s", expected, result)
 	}
 }
 
@@ -246,8 +249,8 @@ func TestMarshalDuration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if !strings.Contains(result, "duration: 5000000000") {
-		t.Errorf("expected duration value, got:\n%s", result)
+	if !strings.Contains(result, "duration: 5s") {
+		t.Errorf("expected 'duration: 5s', got:\n%s", result)
 	}
 }
 
@@ -933,8 +936,8 @@ func TestMarshalDurationTyped(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if !strings.Contains(result, "dur: 5000000000") {
-		t.Errorf("expected 'dur: 5000000000', got:\n%s", result)
+	if !strings.Contains(result, "dur: 5s") {
+		t.Errorf("expected 'dur: 5s', got:\n%s", result)
 	}
 }
 
@@ -1020,8 +1023,8 @@ func TestMarshalMapStringDuration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if !strings.Contains(result, "dur: 1000000000") {
-		t.Errorf("expected 'dur: 1000000000', got:\n%s", result)
+	if !strings.Contains(result, "dur: 1s") {
+		t.Errorf("expected 'dur: 1s', got:\n%s", result)
 	}
 }
 
@@ -1317,9 +1320,11 @@ func TestMarshalStringWithOnlyWhitespace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	// Trimmed whitespace should result in empty pipe string
-	if !strings.Contains(result, `| `) {
-		t.Errorf("expected empty pipe string, got:\n%s", result)
+	// A whitespace-only string is whitespace-sensitive, so it cannot use a
+	// pipe string (which would trim to nothing) and is emitted quoted.
+	expected := "key: \"   \"\n"
+	if result != expected {
+		t.Errorf("expected:\n%s\n\ngot:\n%s", expected, result)
 	}
 }
 

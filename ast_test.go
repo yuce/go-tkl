@@ -173,22 +173,35 @@ func TestSplitDottedKey(t *testing.T) {
 	}
 }
 
-func TestJoinDottedKey(t *testing.T) {
+func TestValidateKeyParts(t *testing.T) {
+	loc := Location{Line: 1, Column: 1}
 	tests := []struct {
-		parts    []string
-		expected string
+		name    string
+		parts   []string
+		wantErr bool
 	}{
-		{[]string{"key"}, "key"},
-		{[]string{"key", "sub"}, "key.sub"},
-		{[]string{"a", "b", "c"}, "a.b.c"},
+		{"single key", []string{"key"}, false},
+		{"nested keys", []string{"a", "b", "c"}, false},
+		{"quoted key holding a dot", []string{"a.b"}, false},
+		{"empty single key", []string{""}, true},
+		{"empty nested key", []string{"a", "", "c"}, true},
+		{"empty leaf", []string{"a", "b", ""}, true},
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.expected, func(t *testing.T) {
-			dk := &DottedKey{Parts: tt.parts}
-			got := joinDottedKey(dk)
-			if got != tt.expected {
-				t.Errorf("expected %q, got %q", tt.expected, got)
+		t.Run(tt.name, func(t *testing.T) {
+			err := validateKeyParts(tt.parts, loc)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("expected an error for parts %q, got nil", tt.parts)
+				}
+				if err.Error() != "empty key" {
+					t.Errorf("expected \"empty key\", got %q", err.Error())
+				}
+				return
+			}
+			if err != nil {
+				t.Errorf("expected no error for parts %q, got %v", tt.parts, err)
 			}
 		})
 	}

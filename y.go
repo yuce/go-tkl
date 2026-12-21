@@ -26,6 +26,7 @@ type yySymType struct {
 	mapVal      *Map
 	listVal     *List
 	entry       *MapEntry
+	keyEntry    *keyEntry
 	entries     []*MapEntry
 	values      []*value
 	dottedKey   *DottedKey
@@ -83,18 +84,48 @@ const yyEofCode = 1
 const yyErrCode = 2
 const yyInitialStackSize = 16
 
-//line parser.y:314
+//line parser.y:336
 
-// joinDottedKey joins dotted key parts with dots
-func joinDottedKey(dk *DottedKey) string {
-	if len(dk.Parts) == 1 {
-		return dk.Parts[0]
+// keyEntry is a key-value pair awaiting storage, together with the parts of its
+// key as the grammar saw them. The parts are kept separate rather than joined
+// into one string: a quoted part such as "a.b" is a single key, and joining then
+// re-splitting would turn its dot into a nesting separator.
+type keyEntry struct {
+	parts    []string
+	value    *value
+	location Location
+}
+
+// setKeyPath stores v inside m under the given key path. The path comes straight
+// from the grammar, so its parts are exactly the keys written in the source:
+// unquoted parts are nested by the dots between them, while a quoted part is one
+// key and keeps its dots.
+//
+// A nil value comes from a placeholder whose name could not be resolved: such an
+// entry is dropped from its enclosing map, so nothing is stored.
+func setKeyPath(m *Map, parts []string, v *value, loc Location) error {
+	if v == nil {
+		return nil
 	}
-	result := dk.Parts[0]
-	for i := 1; i < len(dk.Parts); i++ {
-		result += "." + dk.Parts[i]
+	if err := validateKeyParts(parts, loc); err != nil {
+		return err
 	}
-	return result
+	return setValueAt(m, parts, v, loc)
+}
+
+// validateKeyParts reports an empty key part, which has no representation in the
+// output map. It cannot happen for bare keys, since a bare key is at least one
+// character long, but a quoted key may be written as "".
+func validateKeyParts(parts []string, loc Location) error {
+	for _, part := range parts {
+		if part == "" {
+			return &ParseError{
+				Message:  "empty key",
+				Location: loc,
+			}
+		}
+	}
+	return nil
 }
 
 // registerListItems associates each pending format value in a freshly built list
@@ -106,132 +137,111 @@ func registerListItems(list *List, items []*value) {
 			continue
 		}
 		index := i
-		item.replace = func(text string, dropped bool) {
+		item.replace = func(resolved *value, dropped bool) {
 			if dropped {
 				list.markRemoved(index)
 				return
 			}
-			item.render(text)
+			if item.pendingPlaceholder() {
+				item.resolve(resolved)
+				return
+			}
+			item.render(resolved.str)
 		}
 	}
 }
 
-// setDottedKey sets a value at a dotted key path in a map. A nil value comes
-// from a placeholder whose name could not be resolved: such an entry is dropped
-// from its enclosing map, so nothing is stored. A pending format value is
-// reserved through setDottedKeyDeferred, which fills it in once the whole file
-// has been read.
-func setDottedKey(m *Map, key string, v *value, loc Location) error {
-	if v == nil {
-		return nil
-	}
-	parts := splitDottedKey(key)
-	if v.pending() {
-		return setDottedKeyDeferred(m, &DottedKey{Parts: parts, Location: loc}, v)
-	}
-
-	if len(parts) == 1 {
-		// Simple key
-		if m.has(key) {
-			existing, _ := m.get(key)
-			if existing.typ != v.typ {
-				return &TypeError{Key: key, Location: loc}
-			}
-			// For maps, we need to merge
-			if v.typ == typeMap {
-				return mergeMap(existing.m, v.m, loc)
-			}
-			return &DuplicateKeyError{Key: key, Location: loc}
-		}
-		m.index[key] = len(m.Entries)
-		m.Entries = append(m.Entries, &MapEntry{Key: key, value: v, location: loc})
-		return nil
-	}
-
-	// Dotted key - need to create/navigate nested maps
+// setValueAt sets a value at a key path inside m. The intermediate maps of the
+// path are created when they do not exist yet. The last part of the path
+// addresses a leaf, which is merged into when both the existing and the incoming
+// value are maps, and reported as a duplicate key otherwise: a leaf key is never
+// silently overwritten, whatever kind of value it holds.
+//
+// A pending value is wired up through bindSlot, which is how the resolver finds
+// the place to put the resolved value once the whole file has been read.
+func setValueAt(m *Map, parts []string, v *value, loc Location) error {
 	current := m
-	for i := 0; i < len(parts)-1; i++ {
-		part := parts[i]
-		if current.has(part) {
-			existing, _ := current.get(part)
-			if existing.typ != typeMap {
-				return &TypeError{Key: part, Location: loc}
-			}
-			current = existing.m
-		} else {
-			// Create new nested map
+	for _, part := range parts[:len(parts)-1] {
+		existing, ok := current.get(part)
+		if !ok {
 			nested := newMap()
-			newVal := newMapValue(nested, loc)
-			current.index[part] = len(current.Entries)
-			current.Entries = append(current.Entries, &MapEntry{Key: part, value: newVal, location: loc})
+			current.set(part, newMapValue(nested, loc), loc)
 			current = nested
+			continue
 		}
+		if existing.typ != typeMap {
+			return &TypeError{Key: part, Location: loc}
+		}
+		current = existing.m
 	}
 
-	// Set the final key
-	finalKey := parts[len(parts)-1]
-	if current.has(finalKey) {
-		existing, _ := current.get(finalKey)
-		if existing.typ != v.typ {
-			return &TypeError{Key: finalKey, Location: loc}
+	leaf := parts[len(parts)-1]
+	existing, ok := current.get(leaf)
+	if !ok {
+		current.set(leaf, v, loc)
+		if v.pending() {
+			bindSlot(current, leaf, v)
 		}
-		if v.typ == typeMap {
-			return mergeMap(existing.m, v.m, loc)
-		}
-		return &DuplicateKeyError{Key: key, Location: loc}
+		return nil
 	}
-	current.index[finalKey] = len(current.Entries)
-	current.Entries = append(current.Entries, &MapEntry{Key: finalKey, value: v, location: loc})
-	return nil
+
+	if existing.typ == typeMap && v.typ == typeMap {
+		return mergeMap(existing.m, v.m, loc)
+	}
+	if !clash(existing, v) {
+		// Both sides hold values that can end up being the same kind of value,
+		// so the key is specified more than once. A format string counts as the
+		// string it renders to, which is what makes this a duplicate key rather
+		// than a type error.
+		return &DuplicateKeyError{Key: leaf, Location: loc}
+	}
+	return &TypeError{Key: leaf, Location: loc}
 }
 
-// setDottedKeyDeferred reserves an entry for a format string at the given dotted
-// key path and wires up the callback through which the renderer installs the
-// resolved text, or removes the entry when a placeholder has no value. root is
-// the map that owns the top level of the path.
-func setDottedKeyDeferred(root *Map, dk *DottedKey, slot *value) error {
-	parts := dk.Parts
-	loc := slot.location
-
-	current := root
-	for i := 0; i < len(parts)-1; i++ {
-		part := parts[i]
-		if current.has(part) {
-			existing, _ := current.get(part)
-			if existing.typ != typeMap {
-				return &TypeError{Key: part, Location: loc}
-			}
-			current = existing.m
-		} else {
-			nested := newMap()
-			newVal := newMapValue(nested, loc)
-			current.index[part] = len(current.Entries)
-			current.Entries = append(current.Entries, &MapEntry{Key: part, value: newVal, location: loc})
-			current = nested
-		}
+// clash reports whether the two values held by the same key are of genuinely
+// different kinds, as opposed to merely being written differently.
+//
+// A pending value stands in for a value that is not known yet, so it is judged
+// by the kind of value it will end up holding rather than by the kind of token
+// it was written as. A format string always renders to a string, so it clashes
+// with a map or a list but not with any scalar. A placeholder may resolve to
+// anything, so it is judged the same way: a container is a kind it can never
+// become by being substituted, while any scalar is one it might become.
+func clash(a, b *value) bool {
+	if a.pending() || b.pending() {
+		return a.typ == typeMap || b.typ == typeMap ||
+			a.typ == typeList || b.typ == typeList
 	}
+	return a.typ != b.typ
+}
 
-	name := parts[len(parts)-1]
-	if entry, ok := current.entry(name); ok {
-		if !entry.value.pending() && entry.value.typ != typeMap {
-			return &DuplicateKeyError{Key: name, Location: loc}
-		}
-		// Overwrite the reserved entry so that only this format string renders here.
-		entry.value = slot
-	} else {
-		current.index[name] = len(current.Entries)
-		current.Entries = append(current.Entries, &MapEntry{Key: name, value: slot, location: loc})
+// set adds (or replaces) an entry under key, keeping the index in sync.
+func (m *Map) set(key string, v *value, loc Location) {
+	if idx, ok := m.index[key]; ok {
+		m.Entries[idx].value = v
+		return
 	}
+	m.index[key] = len(m.Entries)
+	m.Entries = append(m.Entries, &MapEntry{Key: key, value: v, location: loc})
+}
 
-	slot.replace = func(text string, dropped bool) {
+// bindSlot remembers the map m and the key it was just stored under, so that the
+// resolver knows where the resolved value of the pending value v belongs - and
+// which entry to remove when a placeholder has no value.
+func bindSlot(m *Map, key string, v *value) {
+	v.owner = m
+	v.ownerKey = key
+	v.replace = func(resolved *value, dropped bool) {
 		if dropped {
-			current.removeKeys(map[string]bool{name: true})
+			v.owner.remove(v.ownerKey)
 			return
 		}
-		slot.render(text)
+		if v.pendingPlaceholder() {
+			v.resolve(resolved)
+			return
+		}
+		v.render(resolved.str)
 	}
-	slot.rootKeys = append(slot.rootKeys, parts[0])
-	return nil
 }
 
 // splitDottedKey splits a dotted key into parts
@@ -254,30 +264,35 @@ func splitDottedKey(key string) []string {
 	return parts
 }
 
-// mergeMap merges source map into destination map. An entry holding an
-// unrendered format value adopts the incoming value; conversely a format value
-// in the source replaces whatever the destination holds.
+// mergeMap merges source into destination, both of which are the maps held by
+// the same key of their enclosing map. Every entry of source is stored at its
+// own key path, so that a key of source differing from one of destination only
+// in its nested parts extends the value already there instead of clashing with
+// it:
+//
+//	{x: 1} followed by {x: f|a} is a duplicate key, because x is a leaf in both
+//	maps, whereas {y: 1} followed by {z: f|a} yields {y: 1, z: "a"}.
 func mergeMap(dst, src *Map, loc Location) error {
 	for _, entry := range src.Entries {
-		if dstEntry, ok := dst.entry(entry.Key); ok {
-			if dstEntry.value.pending() || entry.value.pending() {
-				dstEntry.value = entry.value
-				continue
+		existing, ok := dst.get(entry.Key)
+		if !ok {
+			if err := setValueAt(dst, splitDottedKey(entry.Key), entry.value, entry.location); err != nil {
+				return err
 			}
-			if dstEntry.value.typ != entry.value.typ {
-				return &TypeError{Key: entry.Key, Location: loc}
-			}
-			if entry.value.typ == typeMap {
-				if err := mergeMap(dstEntry.value.m, entry.value.m, loc); err != nil {
-					return err
-				}
-			} else {
-				return &DuplicateKeyError{Key: entry.Key, Location: loc}
-			}
-		} else {
-			dst.index[entry.Key] = len(dst.Entries)
-			dst.Entries = append(dst.Entries, entry)
+			continue
 		}
+		if existing.typ == typeMap && entry.value.typ == typeMap {
+			if err := mergeMap(existing.m, entry.value.m, loc); err != nil {
+				return err
+			}
+			continue
+		}
+		if clash(existing, entry.value) {
+			return &TypeError{Key: entry.Key, Location: loc}
+		}
+		// Both sides hold values that can end up being the same kind, so the
+		// key is specified more than once.
+		return &DuplicateKeyError{Key: entry.Key, Location: loc}
 	}
 	return nil
 }
@@ -338,12 +353,17 @@ func ParseWithResolver(input []byte, output map[string]any, resolver Resolver) e
 	return nil
 }
 
-// yyError is called by the parser when there's an error
+// yyError is called by the parser when there's an error.
+//
+// If the lexer already recorded an error, that error is the more specific one
+// and is kept: a lexer error makes it return 0, which the parser sees as end of
+// input and then reports as a generic syntax error. Overwriting it here would
+// replace the precise message (e.g. "invalid hex number") with a useless one.
 func (l *Lexer) Error(s string) {
-	l.err = &ParseError{
-		Message:  fmt.Sprintf("parse error at line %d, column %d: %s", l.line, l.col, s),
-		Location: l.location(),
+	if l.err != nil {
+		return
 	}
+	l.err = atLocation(l.location(), s)
 }
 
 //line yacctab:1
@@ -355,66 +375,64 @@ var yyExca = [...]int8{
 
 const yyPrivate = 57344
 
-const yyLast = 108
+const yyLast = 90
 
 var yyAct = [...]int8{
-	21, 17, 7, 4, 18, 22, 47, 28, 10, 33,
-	23, 24, 25, 26, 27, 12, 11, 29, 32, 30,
-	40, 12, 11, 13, 46, 6, 45, 34, 43, 13,
-	16, 42, 38, 37, 36, 12, 11, 9, 38, 44,
-	41, 5, 48, 13, 12, 11, 2, 8, 38, 50,
-	51, 22, 13, 28, 39, 33, 23, 24, 25, 26,
-	27, 31, 49, 29, 22, 30, 28, 35, 33, 23,
-	24, 25, 26, 27, 1, 22, 29, 28, 30, 20,
-	23, 24, 25, 26, 27, 12, 11, 29, 8, 30,
-	0, 3, 0, 13, 14, 0, 15, 0, 0, 0,
-	0, 0, 0, 0, 0, 0, 0, 19,
+	20, 16, 7, 4, 21, 17, 27, 46, 32, 22,
+	23, 24, 25, 26, 12, 11, 28, 31, 29, 39,
+	12, 11, 10, 12, 11, 44, 8, 42, 45, 15,
+	41, 37, 36, 35, 14, 6, 3, 37, 43, 13,
+	33, 47, 12, 11, 9, 8, 40, 37, 49, 50,
+	21, 18, 27, 5, 32, 22, 23, 24, 25, 26,
+	2, 48, 28, 21, 29, 27, 38, 32, 22, 23,
+	24, 25, 26, 30, 21, 28, 27, 29, 19, 22,
+	23, 24, 25, 26, 12, 11, 28, 34, 29, 1,
 }
 
 var yyPact = [...]int16{
-	40, -32768, 81, -32768, -32768, -32768, -32768, 16, -20, -16,
-	-32768, -32768, -32768, -32768, -32768, 40, 71, 60, 31, -32768,
-	-32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, 17,
-	1, -32768, -32768, -32768, -32768, 11, -32768, -32768, 10, -13,
-	-32768, 47, -32768, -32768, -32768, 31, 60, -32768, -32768, 60,
-	-32768, -32768,
+	38, -32768, 19, -32768, -32768, -32768, -32768, 15, -20, -15,
+	-32768, -32768, -32768, -32768, 38, 70, 59, 80, -32768, -32768,
+	-32768, -32768, -32768, -32768, -32768, -32768, -32768, -32768, 16, 0,
+	-32768, -32768, -32768, -32768, 10, -32768, -32768, 14, -12, -32768,
+	46, -32768, -32768, -32768, 80, 59, -32768, -32768, 59, -32768,
+	-32768,
 }
 
 var yyPgo = [...]int8{
-	0, 74, 67, 0, 61, 54, 46, 91, 3, 41,
-	40, 2, 37, 8, 25,
+	0, 89, 87, 0, 73, 66, 60, 36, 53, 3,
+	46, 2, 44, 22, 35,
 }
 
 var yyR1 = [...]int8{
-	0, 1, 1, 6, 6, 6, 7, 7, 7, 9,
-	8, 14, 4, 11, 12, 12, 13, 13, 13, 3,
+	0, 1, 1, 6, 6, 6, 7, 7, 7, 8,
+	9, 14, 4, 11, 12, 12, 13, 13, 3, 3,
 	3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
-	3, 2, 2, 2, 5, 10, 10, 10,
+	2, 2, 2, 5, 10, 10, 10,
 }
 
 var yyR2 = [...]int8{
 	0, 1, 0, 1, 2, 3, 1, 1, 1, 3,
 	3, 3, 1, 1, 1, 3, 1, 1, 1, 1,
-	1, 1, 1, 1, 1, 1, 1, 3, 2, 3,
-	2, 1, 2, 3, 1, 1, 2, 3,
+	1, 1, 1, 1, 1, 1, 3, 2, 3, 2,
+	1, 2, 3, 1, 1, 2, 3,
 }
 
 var yyChk = [...]int16{
-	-32768, -1, -6, -7, -8, -9, -14, -11, 7, -12,
-	-13, 5, 4, 12, -7, 15, 14, 21, 20, -7,
-	8, -3, 4, 9, 10, 11, 12, 13, 6, 16,
-	18, -4, -3, 8, -13, -2, 17, -8, -11, -5,
-	19, -10, -3, 17, -8, 15, 14, 19, -3, 15,
-	-8, -3,
+	-32768, -1, -6, -7, -9, -8, -14, -11, 7, -12,
+	-13, 5, 4, -7, 15, 14, 21, 20, -7, 8,
+	-3, 4, 9, 10, 11, 12, 13, 6, 16, 18,
+	-4, -3, 8, -13, -2, 17, -9, -11, -5, 19,
+	-10, -3, 17, -9, 15, 14, 19, -3, 15, -9,
+	-3,
 }
 
 var yyDef = [...]int8{
 	2, -2, 1, 3, 6, 7, 8, 0, 0, 13,
-	14, 16, 17, 18, 4, 0, 0, 0, 0, 5,
-	9, 10, 19, 20, 21, 22, 23, 24, 25, 0,
-	0, 11, 12, 26, 15, 0, 28, 31, 0, 0,
-	30, 34, 35, 27, 32, 0, 0, 29, 36, 0,
-	33, 37,
+	14, 16, 17, 4, 0, 0, 0, 0, 5, 9,
+	10, 18, 19, 20, 21, 22, 23, 24, 0, 0,
+	11, 12, 25, 15, 0, 27, 30, 0, 0, 29,
+	33, 34, 26, 31, 0, 0, 28, 35, 0, 32,
+	36,
 }
 
 var yyTok1 = [...]int8{
@@ -769,82 +787,89 @@ yydefault:
 
 	case 1:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:58
+//line parser.y:60
 		{
 			yylex.(*Lexer).result = yylex.(*Lexer).root
 			yyVAL.mapVal = yylex.(*Lexer).root
 		}
 	case 2:
 		yyDollar = yyS[yypt-0 : yypt+1]
-//line parser.y:63
+//line parser.y:65
 		{
 			yylex.(*Lexer).result = yylex.(*Lexer).root
 			yyVAL.mapVal = yylex.(*Lexer).root
 		}
 	case 3:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:71
+//line parser.y:73
 		{
 			yyVAL.entries = []*MapEntry{yyDollar[1].entry}
 		}
 	case 4:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line parser.y:75
+//line parser.y:77
 		{
 			yyVAL.entries = append(yyDollar[1].entries, yyDollar[2].entry)
 		}
 	case 5:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line parser.y:79
+//line parser.y:81
 		{
 			yyVAL.entries = append(yyDollar[1].entries, yyDollar[3].entry)
 		}
 	case 6:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:86
+//line parser.y:88
 		{
-			if err := setDottedKey(yylex.(*Lexer).root, yyDollar[1].entry.Key, yyDollar[1].entry.value, yyDollar[1].entry.location); err != nil {
+			// The entry is already stored in the root map, so the statement itself
+			// carries no value; like the other alternatives it yields a placeholder.
+			if err := setKeyPath(yylex.(*Lexer).root, yyDollar[1].keyEntry.parts, yyDollar[1].keyEntry.value, yyDollar[1].keyEntry.location); err != nil {
 				yylex.Error(err.Error())
 				return 1
 			}
-			yyVAL.entry = yyDollar[1].entry
+			yyVAL.entry = &MapEntry{location: yyDollar[1].keyEntry.location}
 		}
 	case 7:
-		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:94
-		{
-			yyVAL.entry = &MapEntry{location: yylex.(*Lexer).location()}
-		}
-	case 8:
 		yyDollar = yyS[yypt-1 : yypt+1]
 //line parser.y:98
 		{
 			yyVAL.entry = &MapEntry{location: yylex.(*Lexer).location()}
 		}
+	case 8:
+		yyDollar = yyS[yypt-1 : yypt+1]
+//line parser.y:102
+		{
+			yyVAL.entry = &MapEntry{location: yylex.(*Lexer).location()}
+		}
 	case 9:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line parser.y:109
+//line parser.y:113
 		{
-			slot := yylex.(*Lexer).registerFormat(yyDollar[3].fmtloc.fs, yyDollar[3].fmtloc.loc)
-			if err := setDottedKeyDeferred(yylex.(*Lexer).root, yyDollar[1].dottedKey, slot); err != nil {
+			lexer := yylex.(*Lexer)
+			slot := lexer.registerFormat(yyDollar[3].fmtloc.fs, yyDollar[3].fmtloc.loc)
+			if err := validateKeyParts(yyDollar[1].dottedKey.Parts, yyDollar[1].dottedKey.Location); err != nil {
 				yylex.Error(err.Error())
 				return 1
 			}
-			yyVAL.entry = &MapEntry{location: yylex.(*Lexer).location()}
+			if err := setValueAt(lexer.root, yyDollar[1].dottedKey.Parts, slot, yyDollar[1].dottedKey.Location); err != nil {
+				yylex.Error(err.Error())
+				return 1
+			}
+			yyVAL.entry = &MapEntry{location: lexer.location()}
 		}
 	case 10:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line parser.y:123
+//line parser.y:137
 		{
-			yyVAL.entry = &MapEntry{
-				Key:      joinDottedKey(yyDollar[1].dottedKey),
+			yyVAL.keyEntry = &keyEntry{
+				parts:    yyDollar[1].dottedKey.Parts,
 				value:    yyDollar[3].val,
 				location: yyDollar[1].dottedKey.Location,
 			}
 		}
 	case 11:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line parser.y:134
+//line parser.y:148
 		{
 			lexer := yylex.(*Lexer)
 			if lexer.defaults == nil {
@@ -854,11 +879,37 @@ yydefault:
 				yylex.Error(fmt.Sprintf("duplicate placeholder definition: %q", yyDollar[1].str))
 				return 1
 			}
-			lexer.defaults[yyDollar[1].str] = yyDollar[3].val
+			// A format string is rejected as a default value: it is rendered once the
+			// whole file has been parsed, which is after every placeholder - including
+			// the ones this default would feed - has already consumed it, so there is
+			// no rendering order that could make it work.
+			//
+			// A placeholder default is fine: `x = $(y)` names another placeholder,
+			// and the chain is followed when the default is looked up.
+			if yyDollar[3].val != nil && yyDollar[3].val.typ == typeFormat && !yyDollar[3].val.rendered {
+				yylex.Error(fmt.Sprintf("placeholder default %q cannot be a format string", yyDollar[1].str))
+				return 1
+			}
+			// A default value that is itself a placeholder is stored detached from
+			// the use site it was read as. A placeholder in a value position is
+			// registered as a use site, carrying the place in the tree - and so the
+			// callback that installs its result - of the entry it was written in,
+			// which a definition does not have. Storing that value would both
+			// register a use that was never written and let the definition and the
+			// use resolve into each other.
+			stored := yyDollar[3].val
+			if stored.pendingPlaceholder() {
+				// Drop the registration of the use site this value was read as.
+				if last := len(lexer.pendingPlaceholders) - 1; last >= 0 && lexer.pendingPlaceholders[last] == stored {
+					lexer.pendingPlaceholders = lexer.pendingPlaceholders[:last]
+				}
+				stored = &value{typ: typePlaceholder, name: stored.name, location: stored.location}
+			}
+			lexer.defaults[yyDollar[1].str] = stored
 		}
 	case 13:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:156
+//line parser.y:194
 		{
 			yyVAL.dottedKey = &DottedKey{
 				Parts:    yyDollar[1].keyParts,
@@ -867,150 +918,136 @@ yydefault:
 		}
 	case 14:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:166
+//line parser.y:204
 		{
 			yyVAL.keyParts = []string{yyDollar[1].str}
 		}
 	case 15:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line parser.y:170
+//line parser.y:208
 		{
 			yyVAL.keyParts = append(yyDollar[1].keyParts, yyDollar[3].str)
 		}
 	case 16:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:177
+//line parser.y:219
 		{
 			yyVAL.str = yyDollar[1].str
 		}
 	case 17:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:181
+//line parser.y:223
 		{
 			yyVAL.str = yyDollar[1].str
 		}
 	case 18:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:185
-		{
-			if yyDollar[1].boolVal {
-				yyVAL.str = "true"
-			} else {
-				yyVAL.str = "false"
-			}
-		}
-	case 19:
-		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:196
+//line parser.y:230
 		{
 			yyVAL.val = newStringValue(yyDollar[1].str, yylex.(*Lexer).location())
 		}
-	case 20:
+	case 19:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:200
+//line parser.y:234
 		{
 			yyVAL.val = newInt64Value(yyDollar[1].int64Val, yylex.(*Lexer).location())
 		}
-	case 21:
+	case 20:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:204
+//line parser.y:238
 		{
 			yyVAL.val = newUint64Value(yyDollar[1].uint64Val, yylex.(*Lexer).location())
 		}
-	case 22:
+	case 21:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:208
+//line parser.y:242
 		{
 			yyVAL.val = newFloat64Value(yyDollar[1].float64Val, yylex.(*Lexer).location())
 		}
-	case 23:
+	case 22:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:212
+//line parser.y:246
 		{
 			yyVAL.val = newBoolValue(yyDollar[1].boolVal, yylex.(*Lexer).location())
 		}
-	case 24:
+	case 23:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:216
+//line parser.y:250
 		{
 			yyVAL.val = newDurationValue(yyDollar[1].durationVal, yylex.(*Lexer).location())
 		}
+	case 24:
+		yyDollar = yyS[yypt-1 : yypt+1]
+//line parser.y:254
+		{
+			// The placeholder is resolved once the whole file has been parsed, so a
+			// default value defined further down is visible to it.
+			yyVAL.val = yylex.(*Lexer).registerPlaceholder(yyDollar[1].str, yylex.(*Lexer).location())
+		}
 	case 25:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:220
-		{
-			lexer := yylex.(*Lexer)
-			v, err := lexer.resolvePlaceholder(yyDollar[1].str)
-			if err != nil {
-				yylex.Error(err.Error())
-				return 1
-			}
-			yyVAL.val = v
-		}
-	case 26:
-		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:230
+//line parser.y:260
 		{
 			yyVAL.val = yylex.(*Lexer).registerFormat(yyDollar[1].fmtloc.fs, yyDollar[1].fmtloc.loc)
 		}
-	case 27:
+	case 26:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line parser.y:234
+//line parser.y:264
 		{
 			yyVAL.val = newMapValue(yyDollar[2].mapVal, yylex.(*Lexer).location())
 		}
-	case 28:
+	case 27:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line parser.y:238
+//line parser.y:268
 		{
 			yyVAL.val = newMapValue(newMap(), yylex.(*Lexer).location())
 		}
-	case 29:
+	case 28:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line parser.y:242
+//line parser.y:272
 		{
 			yyVAL.val = newListValue(yyDollar[2].listVal, yylex.(*Lexer).location())
 		}
-	case 30:
+	case 29:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line parser.y:246
+//line parser.y:276
 		{
 			yyVAL.val = newListValue(newList(), yylex.(*Lexer).location())
 		}
-	case 31:
+	case 30:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:253
+//line parser.y:283
 		{
 			m := newMap()
-			if err := setDottedKey(m, yyDollar[1].entry.Key, yyDollar[1].entry.value, yyDollar[1].entry.location); err != nil {
+			if err := setKeyPath(m, yyDollar[1].keyEntry.parts, yyDollar[1].keyEntry.value, yyDollar[1].keyEntry.location); err != nil {
 				yylex.Error(err.Error())
 				return 1
 			}
 			yyVAL.mapVal = m
 		}
-	case 32:
+	case 31:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line parser.y:262
+//line parser.y:292
 		{
-			if err := setDottedKey(yyDollar[1].mapVal, yyDollar[2].entry.Key, yyDollar[2].entry.value, yyDollar[2].entry.location); err != nil {
+			if err := setKeyPath(yyDollar[1].mapVal, yyDollar[2].keyEntry.parts, yyDollar[2].keyEntry.value, yyDollar[2].keyEntry.location); err != nil {
+				yylex.Error(err.Error())
+				return 1
+			}
+			yyVAL.mapVal = yyDollar[1].mapVal
+		}
+	case 32:
+		yyDollar = yyS[yypt-3 : yypt+1]
+//line parser.y:300
+		{
+			if err := setKeyPath(yyDollar[1].mapVal, yyDollar[3].keyEntry.parts, yyDollar[3].keyEntry.value, yyDollar[3].keyEntry.location); err != nil {
 				yylex.Error(err.Error())
 				return 1
 			}
 			yyVAL.mapVal = yyDollar[1].mapVal
 		}
 	case 33:
-		yyDollar = yyS[yypt-3 : yypt+1]
-//line parser.y:270
-		{
-			if err := setDottedKey(yyDollar[1].mapVal, yyDollar[3].entry.Key, yyDollar[3].entry.value, yyDollar[3].entry.location); err != nil {
-				yylex.Error(err.Error())
-				return 1
-			}
-			yyVAL.mapVal = yyDollar[1].mapVal
-		}
-	case 34:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:289
+//line parser.y:311
 		{
 			l := newList()
 			for _, item := range yyDollar[1].values {
@@ -1019,21 +1056,21 @@ yydefault:
 			registerListItems(l, yyDollar[1].values)
 			yyVAL.listVal = l
 		}
-	case 35:
+	case 34:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line parser.y:301
+//line parser.y:323
 		{
 			yyVAL.values = []*value{yyDollar[1].val}
 		}
-	case 36:
+	case 35:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line parser.y:305
+//line parser.y:327
 		{
 			yyVAL.values = append(yyDollar[1].values, yyDollar[2].val)
 		}
-	case 37:
+	case 36:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line parser.y:309
+//line parser.y:331
 		{
 			yyVAL.values = append(yyDollar[1].values, yyDollar[3].val)
 		}

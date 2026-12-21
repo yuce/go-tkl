@@ -1,6 +1,7 @@
 package tickle_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -536,8 +537,11 @@ func TestParseMixedListAndMap(t *testing.T) {
 	}
 }
 
+// TestParseKeyWithBool checks that "true" and "false" can be used as
+// keys when quoted. Unquoted they are boolean values rather than keys,
+// so the unquoted form is an error (see TestBoolIsNotABareKey).
 func TestParseKeyWithBool(t *testing.T) {
-	input := `true: "yes"`
+	input := `"true": "yes"`
 	m := mustParse(t, input)
 	if m["true"] != "yes" {
 		t.Errorf("expected 'yes', got %v", m["true"])
@@ -741,11 +745,15 @@ func TestLexerStringNewline(t *testing.T) {
 	}
 }
 
-// lexer.go: lexString - unknown escape sequence (default case writes the char as-is)
+// lexer.go: lexString - an escape outside the specified set is an error
 func TestLexerUnknownEscape(t *testing.T) {
-	m := mustParse(t, `key: "path\xto\xfile"`)
-	if m["key"] != "pathxtoxfile" {
-		t.Errorf("expected 'pathxtoxfile', got %q", m["key"])
+	m := make(map[string]any)
+	err := tickle.Parse([]byte(`key: "path\xto\xfile"`), m)
+	if err == nil {
+		t.Fatal("expected error for unknown escape sequence \\x")
+	}
+	if !strings.Contains(err.Error(), "invalid escape sequence") {
+		t.Errorf("expected 'invalid escape sequence' error, got %v", err)
 	}
 }
 

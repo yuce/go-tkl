@@ -54,6 +54,42 @@ func newValueFromAny(v any, loc Location) (*value, error) {
 	}
 }
 
+// registerPlaceholder records a placeholder for deferred resolution and returns
+// the value that stands in its place inside the syntax tree. Resolution happens
+// once the whole file has been parsed, so that default placeholder values
+// defined after the use site are taken into account.
+//
+// Like a format value, a pending placeholder is wired up to the place it was
+// stored in: bindSlot for a map entry, registerListItems for a list item.
+func (l *Lexer) registerPlaceholder(name string, loc Location) *value {
+	slot := &value{typ: typePlaceholder, name: name, location: loc}
+	l.pendingPlaceholders = append(l.pendingPlaceholders, slot)
+	return slot
+}
+
+// resolvePlaceholders resolves every pending placeholder and installs the
+// result where the placeholder value sits. Entries and list items whose
+// placeholder has no value are removed.
+func (l *Lexer) resolvePlaceholders() error {
+	dropped := make([]*value, 0)
+	for _, slot := range l.pendingPlaceholders {
+		v, err := l.resolvePlaceholder(slot.name, slot.location)
+		if err != nil {
+			return err
+		}
+		if v == nil {
+			// Missing value: the whole entry is dropped.
+			dropped = append(dropped, slot)
+			continue
+		}
+		slot.replace(v, false)
+	}
+	for _, slot := range dropped {
+		slot.replace(nil, true)
+	}
+	return nil
+}
+
 // renderFormat resolves every placeholder of a format string and concatenates
 // the results with the literal text. A resolved value is rendered as its string
 // form; durations use Go's own formatting (e.g. "1.5s"), numbers are formatted
@@ -63,14 +99,19 @@ func newValueFromAny(v any, loc Location) (*value, error) {
 // the enclosing entry or list item must be removed. If no resolver is configured
 // at all, an error is returned instead, matching the behaviour of plain
 // placeholders.
-func (l *Lexer) renderFormat(fs *formatString) (string, bool, error) {
+//
+// loc is the position the format string was written at. Rendering happens after
+// the whole file has been read, when there is no lexer position left to report,
+// so every error about this format string must use loc: the format string's own
+// position, not wherever the lexer happens to have reached.
+func (l *Lexer) renderFormat(fs *formatString, loc Location) (string, bool, error) {
 	var sb strings.Builder
 	for _, part := range fs.parts {
 		if part.kind == partText {
 			sb.WriteString(part.text)
 			continue
 		}
-		v, err := l.resolvePlaceholder(part.name)
+		v, err := l.resolvePlaceholder(part.name, loc)
 		if err != nil {
 			return "", false, err
 		}
@@ -79,10 +120,7 @@ func (l *Lexer) renderFormat(fs *formatString) (string, bool, error) {
 			return "", false, nil
 		}
 		if v.typ == typeMap || v.typ == typeList {
-			return "", false, &ParseError{
-				Message:  fmt.Sprintf("placeholder %q cannot be used in a format string: maps and lists are not allowed", part.name),
-				Location: l.location(),
-			}
+			return "", false, atLocation(loc, fmt.Sprintf("placeholder %q cannot be used in a format string: maps and lists are not allowed", part.name))
 		}
 		sb.WriteString(formatRendered(v))
 	}
@@ -93,19 +131,30 @@ func (l *Lexer) renderFormat(fs *formatString) (string, bool, error) {
 // value that stands in its place inside the syntax tree. Rendering happens once
 // the whole file has been parsed, so that default placeholder values defined
 // after the use site are taken into account.
+//
+// A format value is rendered into the place it was stored in, which the parser
+// records when it stores it: bindFormatSlot for a map entry, registerListItems
+// for a list item.
 func (l *Lexer) registerFormat(fs *formatString, loc Location) *value {
 	slot := newFormatValue(fs, loc)
 	l.pendingFormats = append(l.pendingFormats, slot)
 	return slot
 }
 
-// renderFormats resolves the placeholders of every pending format string and
-// installs the resulting text where the format value sits. Entries and list
-// items whose format string references a missing placeholder are removed.
+// renderFormats resolves every pending value - plain placeholders first, then
+// format strings - and installs the result where each one sits. Entries and list
+// items whose placeholders have no value are removed.
+//
+// Placeholders go first because a format string substitutes the resolved values
+// as text, so a default value that is itself a placeholder must already hold an
+// ordinary value by the time a format string reads it.
 func (l *Lexer) renderFormats() error {
+	if err := l.resolvePlaceholders(); err != nil {
+		return err
+	}
 	dropped := make([]*value, 0)
 	for _, slot := range l.pendingFormats {
-		text, ok, err := l.renderFormat(slot.format)
+		text, ok, err := l.renderFormat(slot.format, slot.location)
 		if err != nil {
 			return err
 		}
@@ -113,31 +162,12 @@ func (l *Lexer) renderFormats() error {
 			dropped = append(dropped, slot)
 			continue
 		}
-		slot.replace(text, false)
+		slot.replace(newStringValue(text, slot.location), false)
 	}
 	for _, slot := range dropped {
-		slot.replace("", true)
+		slot.replace(nil, true)
 	}
-	l.dropRoots(dropped)
 	return nil
-}
-
-// dropRoots removes the top-level entries that belong to the given dropped
-// format values. An entry is only removed when it still holds the unrendered
-// format value, so that a key which was later overwritten by a real value is
-// kept.
-func (l *Lexer) dropRoots(dropped []*value) {
-	keys := make(map[string]bool)
-	for _, slot := range dropped {
-		for _, key := range slot.rootKeys {
-			entry, found := l.root.entry(key)
-			if !found || entry.value != slot {
-				continue
-			}
-			keys[key] = true
-		}
-	}
-	l.root.removeKeys(keys)
 }
 
 // formatRendered converts a scalar Tickle value to the text substituted into a

@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 var validKeyRe = regexp.MustCompile(`^[a-zA-Z0-9_]+$`)
@@ -54,7 +56,7 @@ func formatKey(key string) string {
 	if validKeyRe.MatchString(key) {
 		return key
 	}
-	return `"` + key + `"`
+	return quoteString(key)
 }
 
 func isNumberKind(k reflect.Kind) bool {
@@ -136,9 +138,13 @@ func marshalValue(v reflect.Value, sb *strings.Builder, indent int, seen map[uin
 		return false, nil
 	}
 
-	// Handle time.Duration (it's int64 internally)
+	// Handle time.Duration (it's int64 internally). A duration is emitted with
+	// a duration suffix when the value survives the round trip through the
+	// suffix (a single suffix, without loss), and with its nanosecond count
+	// carrying an "ns" suffix otherwise, so the value always comes back as a
+	// time.Duration.
 	if v.Type() == reflect.TypeFor[time.Duration]() {
-		return false, marshalInt64(v.Int(), sb)
+		return false, marshalDuration(time.Duration(v.Int()), sb)
 	}
 
 	// Handle all integer types
@@ -416,6 +422,12 @@ func isSimpleItem(v reflect.Value) bool {
 func marshalSimpleItem(v reflect.Value, sb *strings.Builder) error {
 	kind := v.Kind()
 
+	// time.Duration is an int64 internally, but it needs its suffix like
+	// everywhere else so it round-trips as a duration.
+	if v.Type() == reflect.TypeFor[time.Duration]() {
+		return marshalDuration(time.Duration(v.Int()), sb)
+	}
+
 	if kind == reflect.Int || kind == reflect.Int8 || kind == reflect.Int16 ||
 		kind == reflect.Int32 || kind == reflect.Int64 {
 		sb.WriteString(strconv.FormatInt(v.Int(), 10))
@@ -443,7 +455,7 @@ func marshalSimpleItem(v reflect.Value, sb *strings.Builder) error {
 	}
 
 	if kind == reflect.String {
-		sb.WriteString(`"` + v.String() + `"`)
+		sb.WriteString(quoteString(v.String()))
 		return nil
 	}
 
@@ -487,16 +499,115 @@ func marshalString(s string, sb *strings.Builder, indent int, inList bool) (comp
 		return complex, nil
 	}
 
+	// Pipe strings are trimmed when they are parsed back, so a string with any
+	// leading or trailing whitespace cannot use one without losing data. Such
+	// strings are emitted as quoted strings instead, which keep their content
+	// verbatim. A string ending in a newline cannot be quoted (a quoted string
+	// cannot span lines) and cannot be a pipe string either, but that case is
+	// handled above by the raw-block form, since the string contains "\n".
+	if leadingOrTrailingSpace(s) {
+		sb.WriteString(quoteString(s))
+		return false, nil
+	}
+
 	// Pipe string
-	trimmed := strings.TrimSpace(s)
 	sb.WriteString("| ")
-	sb.WriteString(trimmed)
+	sb.WriteString(s)
 	return false, nil
+}
+
+// leadingOrTrailingSpace reports whether s starts or ends with a whitespace
+// character, the kind of character a pipe string loses on re-parse.
+func leadingOrTrailingSpace(s string) bool {
+	if s == "" {
+		return false
+	}
+	r, _ := utf8.DecodeRuneInString(s)
+	if unicode.IsSpace(r) {
+		return true
+	}
+	r, _ = utf8.DecodeLastRuneInString(s)
+	return unicode.IsSpace(r)
+}
+
+// quoteString renders s as a double-quoted Tickle string. Quoted strings are
+// never trimmed, so the content is preserved verbatim apart from the escapes
+// below: double quotes and backslashes are escaped, since those are the only
+// characters the lexer interprets inside a quoted string. A quote must never
+// end a line, so a string containing a newline is escaped as \n (see
+// marshalString).
+func quoteString(s string) string {
+	var sb strings.Builder
+	sb.WriteByte('"')
+	for _, r := range s {
+		switch r {
+		case '"':
+			sb.WriteString("\\\"")
+		case '\\':
+			sb.WriteString("\\\\")
+		case '\n':
+			sb.WriteString("\\n")
+		default:
+			sb.WriteRune(r)
+		}
+	}
+	sb.WriteByte('"')
+	return sb.String()
 }
 
 func marshalInt64(v int64, sb *strings.Builder) error {
 	sb.WriteString(strconv.FormatInt(v, 10))
 	return nil
+}
+
+// marshalDuration writes d with a duration suffix. The suffix is the largest
+// one for which d is an exact multiple of the multiplier and the quotient fits
+// in the lexer's suffixed-number syntax (an unsigned int64), so the value is
+// losslessly representable: re-parsing multiplies by the same multiplier and
+// yields the same nanosecond count. If no suffix works, the nanosecond count
+// is written with an "ns" suffix.
+//
+// The lexer parses suffixed numbers as unsigned, so a negative duration cannot
+// carry a suffix; it is written as its bare nanosecond count, which parses but
+// comes back as an int64 rather than a time.Duration.
+func marshalDuration(d time.Duration, sb *strings.Builder) error {
+	if d < 0 {
+		sb.WriteString(strconv.FormatInt(int64(d), 10))
+		return nil
+	}
+	ns := int64(d)
+	for _, ds := range durationSuffixes {
+		mult := int64(ds.multiplier)
+		if ns%mult != 0 {
+			continue
+		}
+		// The quotient is always within the positive int64 range: the
+		// multipliers of h, m and s are all at least 10^6 times the
+		// nanosecond multiplier, and a quotient above that would need a
+		// negative duration. So it always fits in the lexer's unsigned
+		// suffixed-number syntax without any further check.
+		sb.WriteString(strconv.FormatInt(ns/mult, 10))
+		sb.WriteString(ds.suffix)
+		return nil
+	}
+	sb.WriteString(strconv.FormatInt(ns, 10))
+	sb.WriteString("ns")
+	return nil
+}
+
+// durationSuffixes lists the duration suffixes from largest to smallest, with
+// their multipliers. The first suffix whose multiplier divides the duration
+// (exactly, and with a quotient that fits) is used; the order matters.
+var durationSuffixes = []struct {
+	suffix     string
+	multiplier time.Duration
+}{
+	{"h", time.Hour},
+	{"m", time.Minute},
+	{"s", time.Second},
+	{"ms", time.Millisecond},
+	{"us", time.Microsecond},
+	{"ns", time.Nanosecond},
 }
 
 func marshalUint64(v uint64, sb *strings.Builder) error {

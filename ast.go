@@ -1,6 +1,7 @@
 package tickle
 
 import (
+	"fmt"
 	"strings"
 	"time"
 )
@@ -18,6 +19,7 @@ const (
 	typeMap
 	typeList
 	typeFormat
+	typePlaceholder
 )
 
 // value represents a Tickle configuration value
@@ -32,12 +34,17 @@ type value struct {
 	m        *Map
 	list     *List
 	format   *formatString
-	rendered bool // set once a format value has been rendered to a string
-	// replace installs the rendered text. dropped tells whether the value must be
-	// removed from its enclosing map or list because a placeholder had no value.
-	// It is only set for pending format values.
-	replace  func(text string, dropped bool)
-	rootKeys []string // top-level keys through which this value is reachable
+	// name is the placeholder name of a pending placeholder value.
+	name     string
+	rendered bool // set once a pending value has been resolved
+	// replace installs the resolved value, or drops it from its enclosing map or
+	// list when a placeholder had no value. It is only set for pending values.
+	replace func(v *value, dropped bool)
+	// owner and ownerKey locate the map entry that holds this value, which is how
+	// the resolver finds the place where the resolved value belongs. They are only
+	// set for pending values that live in a map.
+	owner    *Map
+	ownerKey string
 	location Location
 }
 
@@ -130,9 +137,6 @@ type MapEntry struct {
 	Key      string
 	value    *value
 	location Location
-	// dottedKey holds the parsed key path for entries whose value is a pending
-	// format string, so that the enclosing map can reserve it.
-	dottedKey *DottedKey
 }
 
 // List represents a Tickle list (array of values)
@@ -159,6 +163,12 @@ func (l *List) markRemoved(i int) {
 		l.removed = make(map[int]bool)
 	}
 	l.removed[i] = true
+}
+
+// remove deletes the entry with the given key, if there is one, preserving the
+// order of the remaining entries.
+func (m *Map) remove(key string) {
+	m.removeKeys(map[string]bool{key: true})
 }
 
 // removeKeys deletes the entries whose keys are present in the given set,
@@ -218,6 +228,22 @@ func (e *ParseError) Error() string {
 	return e.Message
 }
 
+// atLocation returns a ParseError for msg at the position loc.
+//
+// Error prints the message alone, so a caller that shows only err.Error() would
+// otherwise never see where the problem was: the position is therefore written
+// into the message as well as kept in Location.
+//
+// msg is used as it stands and is never treated as a format string, since it can
+// contain text that came from the configuration - a quoted key, a placeholder
+// name - and a "%" in it must survive intact.
+func atLocation(loc Location, msg string) *ParseError {
+	return &ParseError{
+		Message:  fmt.Sprintf("parse error at line %d, column %d: %s", loc.Line, loc.Column, msg),
+		Location: loc,
+	}
+}
+
 // Helper functions to create values
 
 func newInt64Value(v int64, loc Location) *value {
@@ -256,10 +282,18 @@ func newFormatValue(fs *formatString, loc Location) *value {
 	return &value{typ: typeFormat, format: fs, location: loc}
 }
 
-// pending reports whether the value is a format string that has not been
-// rendered yet.
+// pendingPlaceholder reports whether the value is a placeholder that has not
+// been resolved yet. A placeholder that has been resolved holds an ordinary
+// value, so this is false for anything but a pending one.
+func (v *value) pendingPlaceholder() bool {
+	return v != nil && v.typ == typePlaceholder && !v.rendered
+}
+
+// pending reports whether the value still stands in for something that has not
+// been worked out yet: a format string that has not been rendered, or a
+// placeholder that has not been resolved.
 func (v *value) pending() bool {
-	return v != nil && v.typ == typeFormat && !v.rendered
+	return v != nil && !v.rendered && (v.typ == typeFormat || v.typ == typePlaceholder)
 }
 
 // render turns a pending format value into the plain string produced by
@@ -269,7 +303,28 @@ func (v *value) render(text string) {
 	v.str = text
 	v.format = nil
 	v.replace = nil
-	v.rootKeys = nil
+	v.owner = nil
+	v.ownerKey = ""
+	v.rendered = true
+}
+
+// resolve installs resolved in place of a pending placeholder, clearing the
+// placeholder fields so the value is an ordinary one from here on. The location
+// of the use site is kept, since that is what an error about it refers to.
+func (v *value) resolve(resolved *value) {
+	v.typ = resolved.typ
+	v.int64 = resolved.int64
+	v.uint64 = resolved.uint64
+	v.float64 = resolved.float64
+	v.str = resolved.str
+	v.bool = resolved.bool
+	v.duration = resolved.duration
+	v.m = resolved.m
+	v.list = resolved.list
+	v.format = nil
+	v.replace = nil
+	v.owner = nil
+	v.ownerKey = ""
 	v.rendered = true
 }
 

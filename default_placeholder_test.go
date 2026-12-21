@@ -1,6 +1,7 @@
 package tickle_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -366,5 +367,50 @@ result: $(my_var_1)`
 	}
 	if m["result"] != int64(42) {
 		t.Errorf("expected int64(42), got %v", m["result"])
+	}
+}
+
+// TestDefaultPlaceholderFormatStringRejected verifies that a format string is
+// not accepted as a placeholder default value. Such a value used to be stored
+// unresolved and panicked during rendering once it was referenced by another
+// format string; it is now rejected at parse time.
+func TestDefaultPlaceholderFormatStringRejected(t *testing.T) {
+	cases := []struct {
+		name  string
+		input string
+	}{
+		{"referenced by a format string", "name = \"John\"\nx = f\"hi $(name)\"\na: f\"$(x)!\""},
+		{"referenced by a plain placeholder", "name = \"John\"\nx = f\"hi $(name)\"\na: $(x)"},
+		{"never referenced", "name = \"John\"\nx = f\"hi $(name)\"\ny = 1"},
+		{"pipe string", "cmd = f| echo $(greeting)\ngreeting = \"hi\""},
+		{"raw block", "msg = f~~~\n    Dear $(name)\n~~~\nname = \"John\""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := make(map[string]any)
+			err := tickle.Parse([]byte(tc.input), m)
+			if err == nil {
+				t.Fatalf("expected an error, got none (output: %#v)", m)
+			}
+			if !strings.Contains(err.Error(), "cannot be a format string") {
+				t.Errorf("unexpected error: %v", err)
+			}
+		})
+	}
+}
+
+// TestDefaultPlaceholderFormatStringRejectedWithResolver checks that the
+// rejection also applies when a resolver is configured, since it depends on the
+// file rather than on the values supplied at run time.
+func TestDefaultPlaceholderFormatStringRejectedWithResolver(t *testing.T) {
+	input := "name = \"John\"\nx = f\"hi $(name)\"\na: f\"$(x)!\""
+	m := make(map[string]any)
+	resolver := func(name string) (any, bool) { return "Jane", name == "name" }
+	err := tickle.ParseWithResolver([]byte(input), m, resolver)
+	if err == nil {
+		t.Fatalf("expected an error, got none (output: %#v)", m)
+	}
+	if !strings.Contains(err.Error(), "cannot be a format string") {
+		t.Errorf("unexpected error: %v", err)
 	}
 }
