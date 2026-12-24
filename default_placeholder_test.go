@@ -132,7 +132,7 @@ user: {
 		}
 		return nil, false
 	}
-	if err := tkl.ParseWithResolver([]byte(input), m, resolver); err != nil {
+	if err := tkl.Parse([]byte(input), m, tkl.WithResolver(resolver)); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	user, ok := m["user"].(map[string]any)
@@ -153,7 +153,7 @@ user: {
 	resolver := func(n string) (any, bool) {
 		return nil, false // resolver doesn't provide a value
 	}
-	if err := tkl.ParseWithResolver([]byte(input), m, resolver); err != nil {
+	if err := tkl.Parse([]byte(input), m, tkl.WithResolver(resolver)); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	user, ok := m["user"].(map[string]any)
@@ -406,7 +406,7 @@ func TestDefaultPlaceholderFormatStringRejectedWithResolver(t *testing.T) {
 	input := "name = \"John\"\nx = f\"hi $(name)\"\na: f\"$(x)!\""
 	m := make(map[string]any)
 	resolver := func(name string) (any, bool) { return "Jane", name == "name" }
-	err := tkl.ParseWithResolver([]byte(input), m, resolver)
+	err := tkl.Parse([]byte(input), m, tkl.WithResolver(resolver))
 	if err == nil {
 		t.Fatalf("expected an error, got none (output: %#v)", m)
 	}

@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Resolver resolves placeholder names to their values. It is called for every
@@ -12,6 +13,19 @@ import (
 // argument. The second return value reports whether a value was found for the
 // given name.
 type Resolver func(name string) (value any, ok bool)
+
+// StringResolver resolves placeholder names to string values. It is called for
+// every placeholder encountered while parsing, with the placeholder name as its
+// only argument. The second return value reports whether a value was found for
+// the given name.
+//
+// The returned string is converted to the Tickle value type it spells - the
+// string is parsed with the same grammar as a value in the configuration
+// itself, so "12" becomes an integer, "12h" a duration, "true" a boolean and
+// anything else a string. The string resolver is only supported for primitive
+// values: returning a map or a list - including by writing one, such as
+// "{a: 1}" - is an error.
+type StringResolver func(name string) (value string, ok bool)
 
 // newValueFromAny converts an arbitrary Go value into a Tickle value. It is
 // used to convert values returned by a Resolver for placeholders.
@@ -51,6 +65,76 @@ func newValueFromAny(v any, loc Location) (*value, error) {
 		return newDurationValue(t, loc), nil
 	default:
 		return nil, fmt.Errorf("unsupported type %T", v)
+	}
+}
+
+// parseStringValue parses the string returned by a StringResolver into a Tickle
+// value, using the same value grammar as the configuration itself: the string
+// is lexed as a whole value, so "12" becomes an integer, "12h" a duration,
+// "true" a boolean, a quoted string a string, and anything that is not a valid
+// single value an error. Only primitive values are supported; a map or a list -
+// written as "{...}" or "[...]" - is rejected.
+//
+// The parse runs over the string rather than the configuration file, so the
+// positions reported by its lexer would point into the resolver's string, which
+// means nothing to the reader of the configuration: only the message of an
+// error is kept, and the value is placed at loc, the placeholder's own
+// position.
+func parseStringValue(s string, loc Location) (*value, error) {
+	// A container may only appear wrapped in a quoted string, since a bare
+	// "{" or "[" is never a complete value on its own. Check for it before
+	// lexing, so "{a: 1}" is rejected as a container rather than reported as
+	// a syntax error at the colon.
+	if s == "" {
+		return nil, fmt.Errorf("empty value")
+	}
+	if r, _ := utf8.DecodeRuneInString(s); r == '{' || r == '[' {
+		return nil, fmt.Errorf("maps and lists are not supported by a string resolver; got %q", s)
+	}
+
+	lexer := NewLexer(s)
+	// A sign only starts a number in a value position, and the mini lexer
+	// starts at the beginning of the string, which is not one by its own
+	// reckoning. Prime lastTok with a token that accepts a value - COLON -
+	// so a leading sign is lexed as the start of a number, exactly as it
+	// would be after "a: " in the configuration. The sign rules of the
+	// number lexer (no sign on prefixed or suffixed numbers) then apply
+	// unchanged.
+	lexer.lastTok = COLON
+	lval := &yySymType{}
+	if tok := lexer.Lex(lval); tok == 0 {
+		// The lexer already recorded the error; only its message is kept.
+		if lexer.err != nil {
+			return nil, fmt.Errorf("%s", lexer.err.(*ParseError).Message)
+		}
+		return nil, fmt.Errorf("empty value")
+	}
+	if lexer.Lex(lval) != 0 {
+		// More than one value: the string does not spell a single value.
+		// A complete parse stops at the first value; trailing content is
+		// only possible for tokens that Lex did not consume fully, e.g.
+		// an identifier followed by junk.
+		return nil, fmt.Errorf("expected a single value, got %q", s)
+	}
+	switch lexer.lastTok {
+	case STRING:
+		return newStringValue(lval.str, loc), nil
+	case INT64:
+		return newInt64Value(lval.int64Val, loc), nil
+	case UINT64:
+		return newUint64Value(lval.uint64Val, loc), nil
+	case FLOAT64:
+		return newFloat64Value(lval.float64Val, loc), nil
+	case BOOL:
+		return newBoolValue(lval.boolVal, loc), nil
+	case DURATION:
+		return newDurationValue(lval.durationVal, loc), nil
+	case IDENT:
+		// A bare word is a string, like any other text that is not a
+		// number, a duration or a boolean.
+		return newStringValue(lval.str, loc), nil
+	default:
+		return nil, fmt.Errorf("%q is not a valid value", s)
 	}
 }
 

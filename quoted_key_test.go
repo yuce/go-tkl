@@ -163,7 +163,7 @@ a.b: 2`,
 func TestQuotedKeyWithDotFormatString(t *testing.T) {
 	t.Run("rendered into the single key", func(t *testing.T) {
 		out := make(map[string]any)
-		err := tkl.ParseWithResolver([]byte(`"a.b": f"$(v)"`), out, resolverFor("v"))
+		err := tkl.Parse([]byte(`"a.b": f"$(v)"`), out, tkl.WithResolver(resolverFor("v")))
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -175,8 +175,8 @@ func TestQuotedKeyWithDotFormatString(t *testing.T) {
 
 	t.Run("a duplicate of a quoted key holding a dot", func(t *testing.T) {
 		out := make(map[string]any)
-		err := tkl.ParseWithResolver([]byte(`"a.b": 1
-"a.b": f"$(v)"`), out, resolverFor("v"))
+		err := tkl.Parse([]byte(`"a.b": 1
+"a.b": f"$(v)"`), out, tkl.WithResolver(resolverFor("v")))
 		if err == nil {
 			t.Fatalf("expected a duplicate key error, got %#v", out)
 		}
@@ -227,7 +227,7 @@ func TestEmptyKeyIsAnError(t *testing.T) {
 // An empty key is rejected the same way for a format string value.
 func TestEmptyKeyFormatStringIsAnError(t *testing.T) {
 	out := make(map[string]any)
-	err := tkl.ParseWithResolver([]byte(`"": f"$(v)"`), out, resolverFor("v"))
+	err := tkl.Parse([]byte(`"": f"$(v)"`), out, tkl.WithResolver(resolverFor("v")))
 	if err == nil {
 		t.Fatalf("expected an empty key error, got %#v", out)
 	}

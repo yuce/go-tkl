@@ -22,11 +22,11 @@ func run() error {
 		if err != nil {
 			return fmt.Errorf("reading: %w", err)
 		}
-		err = tkl.ParseWithResolver(b, m, func(name string) (value any, ok bool) {
+		err = tkl.Parse(b, m, tkl.WithResolver(func(name string) (value any, ok bool) {
 			return "", false
-		})
+		}))
 		if err != nil {
-			return fmt.Errorf("parsing '%s': %w", path, err)
+			return fmt.Errorf("parsing %q: %w", path, err)
 		}
 	}
 	s, err := tkl.Marshal(m)

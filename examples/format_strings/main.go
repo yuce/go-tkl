@@ -42,7 +42,7 @@ func main() {
 	}
 
 	m := map[string]any{}
-	if err := tkl.ParseWithResolver([]byte(formatTickle), m, resolver); err != nil {
+	if err := tkl.Parse([]byte(formatTickle), m, tkl.WithResolver(resolver)); err != nil {
 		panic(err)
 	}
 

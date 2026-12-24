@@ -20,6 +20,7 @@ type Lexer struct {
 	err                 error
 	lastTok             int
 	resolver            Resolver
+	stringResolver      StringResolver
 	defaults            map[string]*value
 	pendingFormats      []*value
 	pendingPlaceholders []*value
@@ -612,7 +613,8 @@ func (l *Lexer) lexPlaceholder(lval *yySymType) int {
 }
 
 // resolvePlaceholder resolves a placeholder name to its value.
-// It first checks the resolver (if present), then falls back to the defaults map.
+// It first checks the resolver (if present), then the string resolver (if
+// present), then falls back to the defaults map.
 // If no value is found and no resolver is set, it returns an error.
 // If no value is found but a resolver is set, it returns nil (entry will be removed).
 //
@@ -625,6 +627,18 @@ func (l *Lexer) resolvePlaceholder(name string, loc Location) (*value, error) {
 		v, ok := l.resolver(name)
 		if ok {
 			val, err := newValueFromAny(v, loc)
+			if err != nil {
+				return nil, atLocation(loc, fmt.Sprintf("invalid value for placeholder %q: %v", name, err))
+			}
+			return val, nil
+		}
+	}
+
+	// Then check the string resolver: its answer is lexed and parsed as a
+	// Tickle value, so it is converted to the type the string spells.
+	if l.stringResolver != nil {
+		if s, ok := l.stringResolver(name); ok {
+			val, err := parseStringValue(s, loc)
 			if err != nil {
 				return nil, atLocation(loc, fmt.Sprintf("invalid value for placeholder %q: %v", name, err))
 			}
@@ -663,8 +677,10 @@ func (l *Lexer) resolvePlaceholder(name string, loc Location) (*value, error) {
 		return dv, nil
 	}
 
-	// No value found
-	if l.resolver == nil {
+	// No value found. A resolver - of either kind - that has no value for the
+	// placeholder means the entry is dropped; without any resolver at all, an
+	// unresolved placeholder is an error.
+	if l.resolver == nil && l.stringResolver == nil {
 		return nil, atLocation(loc, fmt.Sprintf("unresolved placeholder: $(%s)", name))
 	}
 	return nil, nil

@@ -83,12 +83,12 @@ func TestFormatErrorReportsFormatStringLocation(t *testing.T) {
 func TestFormatTypeClashErrorReportsFormatStringLocation(t *testing.T) {
 	input := "first: 1\na: f\"v=$(m)\"\nb: 3\n"
 	out := make(map[string]any)
-	err := tkl.ParseWithResolver([]byte(input), out, func(name string) (any, bool) {
+	err := tkl.Parse([]byte(input), out, tkl.WithResolver(func(name string) (any, bool) {
 		if name == "m" {
 			return []any{1, 2}, true
 		}
 		return nil, false
-	})
+	}))
 	if err == nil {
 		t.Fatalf("expected an error, got %#v", out)
 	}

@@ -299,9 +299,10 @@ func mergeMap(dst, src *Map, loc Location) error {
 
 // parseFile runs the parser over input and returns the lexer holding the result
 // tree, with every format string rendered.
-func parseFile(input []byte, resolver Resolver) (*Lexer, error) {
+func parseFile(input []byte, resolver Resolver, stringResolver StringResolver) (*Lexer, error) {
 	lexer := NewLexer(string(input))
 	lexer.resolver = resolver
+	lexer.stringResolver = stringResolver
 	yyParse(lexer)
 	if lexer.err != nil {
 		return nil, lexer.err
@@ -312,36 +313,60 @@ func parseFile(input []byte, resolver Resolver) (*Lexer, error) {
 	return lexer, nil
 }
 
-// Parse parses Tickle configuration from input bytes into the given output map.
-// The output map must not be nil. Any placeholder - including one embedded in a
-// format string - makes Parse return an error, because no resolver is available.
-// Use ParseWithResolver to substitute placeholder values while parsing.
-func Parse(input []byte, output map[string]any) error {
-	if output == nil {
-		return errors.New("tkl: output map must not be nil")
-	}
-	lexer, err := parseFile(input, nil)
-	if err != nil {
-		return err
-	}
-	for _, entry := range lexer.result.Entries {
-		if entry.value != nil {
-			output[entry.Key] = entry.value.toNative()
-		}
-	}
-	return nil
+// Option is an option that customizes the behavior of Parse.
+type Option func(*parseOptions)
+
+// parseOptions holds the parsed options for a single Parse call.
+type parseOptions struct {
+	resolver       Resolver
+	stringResolver StringResolver
 }
 
-// ParseWithResolver parses Tickle configuration from input bytes into the given
-// output map, resolving any placeholders using the provided resolver. The output
-// map must not be nil. Placeholders that the resolver does not provide a value
+// WithResolver returns an Option that makes Parse resolve placeholders using
+// the provided resolver. Placeholders that the resolver does not provide a
+// value for are removed together with the entry or list item that contains
+// them, unless the file defines a default value for them.
+func WithResolver(resolver Resolver) Option {
+	return func(o *parseOptions) {
+		o.resolver = resolver
+	}
+}
+
+// WithStringResolver returns an Option that makes Parse resolve placeholders
+// using the provided string resolver.
+//
+// The string the resolver returns is converted to the Tickle value type it
+// spells - it is parsed with the same value grammar as the configuration
+// itself - so "100" becomes an integer, "12h" a duration and "true" a boolean.
+// The target type is derived from the placeholder's use site: the string is
+// converted to the type it spells on its own, and text that is not a valid
+// Tickle literal - a bare word, for instance - is the string it stands for.
+// The string resolver is only supported for primitive types: a string that
+// would convert to a map or a list is an error.
+//
+// Like WithResolver, placeholders that the resolver does not provide a value
 // for are removed together with the entry or list item that contains them,
 // unless the file defines a default value for them.
-func ParseWithResolver(input []byte, output map[string]any, resolver Resolver) error {
+func WithStringResolver(resolver StringResolver) Option {
+	return func(o *parseOptions) {
+		o.stringResolver = resolver
+	}
+}
+
+// Parse parses Tickle configuration from input bytes into the given output map.
+// The output map must not be nil. Without options, any placeholder - including
+// one embedded in a format string - makes Parse return an error, because no
+// resolver is available. Use WithResolver or WithStringResolver to substitute
+// placeholder values while parsing.
+func Parse(input []byte, output map[string]any, opts ...Option) error {
 	if output == nil {
 		return errors.New("tkl: output map must not be nil")
 	}
-	lexer, err := parseFile(input, resolver)
+	var options parseOptions
+	for _, opt := range opts {
+		opt(&options)
+	}
+	lexer, err := parseFile(input, options.resolver, options.stringResolver)
 	if err != nil {
 		return err
 	}

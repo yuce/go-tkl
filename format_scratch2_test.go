@@ -15,9 +15,9 @@ func TestScratchMin(t *testing.T) {
 	}
 	for _, in := range inputs {
 		m := map[string]any{}
-		err := tkl.ParseWithResolver([]byte(in), m, func(n string) (any, bool) {
+		err := tkl.Parse([]byte(in), m, tkl.WithResolver(func(n string) (any, bool) {
 			return "N", true
-		})
+		}))
 		t.Logf("input=%q err=%v out=%#v", in, err, m)
 	}
 }
