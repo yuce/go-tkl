@@ -227,3 +227,61 @@ func TestSpecClaim(t *testing.T) {
 		})
 	}
 }
+
+// TestSignInKeyPositionIsInvalidKey checks that a sign where a key is expected
+// - or trailing a completed key-value pair - is reported as an invalid key
+// rather than as the misleading "expected number". The lexer used to read the
+// sign as the start of a number, so `max-context: 1000` lexed as the identifier
+// `max` and then failed on `-context` with "expected number".
+func TestSignInKeyPositionIsInvalidKey(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+	}{
+		{name: "hyphenated key", input: "max-context: 1000"},
+		{name: "hyphenated key second part", input: "a-b: 1"},
+		{name: "leading hyphen", input: "-abc: 1"},
+		{name: "plus sign in key position", input: "+abc: 1"},
+		{name: "hyphen in a dotted key", input: "a.-b: 1"},
+		{name: "hyphen in an inline map key", input: "k: {a-b: 1}"},
+		{name: "trailing hyphen", input: "a: 1 -"},
+		{name: "trailing sign with junk", input: "a: 1 - 2"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := parseOrError(t, tt.input)
+			if err == nil {
+				t.Fatalf("input %q: expected an error, got none", tt.input)
+			}
+			if !strings.Contains(err.Error(), "invalid key") {
+				t.Errorf("input %q: expected error containing %q, got %q", tt.input, "invalid key", err.Error())
+			}
+		})
+	}
+}
+
+// TestSignInValuePositionStillWorks checks that the fix did not break signs in
+// front of numbers, which are valid wherever a value is expected.
+func TestSignInValuePositionStillWorks(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		expected map[string]any
+	}{
+		{name: "negative value", input: "a: -5", expected: map[string]any{"a": int64(-5)}},
+		{name: "positive value", input: "a: +5", expected: map[string]any{"a": int64(5)}},
+		{name: "negative in a list", input: "a: [1, -2]", expected: map[string]any{"a": []any{int64(1), int64(-2)}}},
+		{name: "negative in a map", input: "k: {a: -1}", expected: map[string]any{"k": map[string]any{"a": int64(-1)}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := parseOrError(t, tt.input)
+			if err != nil {
+				t.Fatalf("input %q: unexpected error: %v", tt.input, err)
+			}
+			if !Equal(tt.expected, m) {
+				t.Errorf("input %q: expected %#v, got %#v", tt.input, tt.expected, m)
+			}
+		})
+	}
+}

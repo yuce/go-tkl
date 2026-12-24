@@ -199,9 +199,24 @@ func (l *Lexer) Lex(lval *yySymType) int {
 		return l.lexRawString(lval)
 	}
 
-	// Numbers (including sign)
+	// A sign only ever starts a number, and the previous token tells whether
+	// the grammar can still accept a value here: after a colon, a comma or an
+	// opening brace it can, and the sign starts a number. Anywhere else - at
+	// the start of a key, or trailing a completed key-value pair - a sign
+	// cannot begin a number, so it is reported as an invalid key rather than
+	// as a confusing "expected number". Without this, `max-context: 1000`
+	// lexed as the identifier `max`, then tried to parse `-context` as a
+	// number and failed with the misleading "expected number".
 	if r == '+' || r == '-' {
-		return l.lexNumber(lval)
+		switch l.lastTok {
+		case COLON, COMMA, LBRACE, LBRACKET:
+			return l.lexNumber(lval)
+		}
+		l.err = &ParseError{
+			Message:  fmt.Sprintf("invalid key: %q is not a valid bare key character; a sign is only valid in front of a number", string(r)),
+			Location: l.location(),
+		}
+		return 0
 	}
 	if isDigit(r) {
 		return l.lexNumber(lval)
