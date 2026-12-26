@@ -360,9 +360,17 @@ When parsed and rendered, the output is:
 
 ### Escaping a placeholder
 
-A backslash before `$(` makes the text `$(name)` literal rather than a placeholder in double-quoted, single-quoted, pipe-style and block format strings: `f"\$(name)"`, `f'\$(name)'`, `f| \$(name)` and a `f~~~ ... ~~~` block containing `\$(name)` all render `$(name)` as literal text. Other backslash escapes in the quoted forms behave exactly as they do in a plain quoted string.
+A backslash before `$(` makes the text `$(name)` literal rather than a placeholder, in every format string form: `f"\$(name)"`, `f'\$(name)'`, `f| \$(name)` and a `f~~~ ... ~~~` block containing `\$(name)` all render `$(name)` as literal text. In these forms the backslash is consumed by the escape and does not appear in the result. A format string whose only placeholder is escaped has no placeholder and is an error, like `f"hello"`.
 
-Other backslashes in a block format string remain literal. A plain `~~~` block is unchanged and does not treat `\$(name)` as an escape.
+The escape rules otherwise differ between the forms, mirroring the strings they are built on:
+
+* In double-quoted and single-quoted format strings, `\$( ` is the only backslash escape that does not belong to the quoted-string escape set. Other backslashes behave exactly as they do in a plain quoted string: `\n`, `\t`, `\r`, `\\`, `\"` and `\'` are recognized, and a backslash before any other character is an error, including `\` before a `$` that is not followed by `(`. The escapes are consumed left to right, so `\\$(name)` is an escaped backslash followed by a real placeholder, and does not escape the `$(`.
+* In pipe-style format strings, no escapes are processed at all, as in a plain pipe string: a backslash is special only when it is immediately followed by `$(`. Any other backslash is literal, including `\` before a `$` that is not followed by `(`. Because the check looks at the last backslash before the `$`, a run of backslashes directly before `$(` escapes the introducer no matter how long the run is, and the earlier backslashes remain literal.
+* In block format strings, backslashes are literal, as in a plain raw string block, with the single exception of a backslash immediately followed by `$(`. A `\` before a `$` that is not followed by `(` is a literal backslash. As in pipe-style format strings, a run of backslashes directly before `$(` escapes the introducer regardless of its length, and the earlier backslashes remain literal.
+
+Backslash continuations in a block format string work exactly as in a plain raw string block, and apply before placeholders are recognized.
+
+Escaping does not exist outside format strings. A plain quoted string, a plain pipe string and a plain raw string block never treat `$(` as a placeholder introducer, and there `\` before `$` is not an escape: in a plain quoted string it is an error, as in `"x\qy"`, and in a plain pipe string or raw string block it is literal text.
 
 ### Missing placeholders
 
