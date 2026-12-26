@@ -459,7 +459,8 @@ func isEscapeRune(c rune) bool {
 
 // scanPipe reads the rest of the line as a pipe-style format string. Leading
 // whitespace is skipped and the result is trimmed, just like a plain pipe
-// string. The '#' character does not start a comment here.
+// string. The '#' character does not start a comment here. A backslash before
+// $( escapes the placeholder introducer and is omitted from the literal text.
 func (l *Lexer) scanPipe() []formatPart {
 	var parts []formatPart
 	var sb strings.Builder
@@ -468,6 +469,13 @@ func (l *Lexer) scanPipe() []formatPart {
 		r := l.peek()
 		if r == 0 || r == '\n' {
 			break
+		}
+		if r == '\\' && l.peekN(1) == '$' && l.peekN(2) == '(' {
+			l.advance() // consume the backslash
+			sb.WriteString("$(")
+			l.advance() // consume $
+			l.advance() // consume (
+			continue
 		}
 		if r == '$' && l.peekN(1) == '(' {
 			name, err := l.scanPlaceholder()
@@ -515,24 +523,38 @@ func (l *Lexer) scanRawBlock() ([]formatPart, error) {
 }
 
 // splitRawFormat turns the resolved content of a raw string block into format
-// parts, scanning for placeholder references. Backslashes are literal inside a
-// raw block, so "\$(" is not special here.
+// parts, scanning for placeholder references. A backslash before $( escapes the
+// placeholder introducer and is omitted from the literal text. Other backslashes
+// remain literal, as they are in a plain raw string block.
 func splitRawFormat(content string) ([]formatPart, error) {
 	var parts []formatPart
+	var sb strings.Builder
 	for len(content) > 0 {
-		i := strings.Index(content, "$(")
+		i := strings.IndexAny(content, `\$`)
 		if i < 0 {
+			sb.WriteString(content)
 			break
 		}
-		name, end, err := scanPlaceholderAt(content, i)
-		if err != nil {
-			return nil, err
+		sb.WriteString(content[:i])
+		switch {
+		case content[i] == '\\' && strings.HasPrefix(content[i:], `\$(`):
+			sb.WriteString("$(")
+			content = content[i+3:]
+		case content[i] == '$' && strings.HasPrefix(content[i:], "$("):
+			name, end, err := scanPlaceholderAt(content, i)
+			if err != nil {
+				return nil, err
+			}
+			parts = appendText(parts, sb.String())
+			sb.Reset()
+			parts = append(parts, formatPart{kind: partPlaceholder, name: name})
+			content = content[end:]
+		default:
+			sb.WriteByte(content[i])
+			content = content[i+1:]
 		}
-		parts = appendText(parts, content[:i])
-		parts = append(parts, formatPart{kind: partPlaceholder, name: name})
-		content = content[end:]
 	}
-	parts = appendText(parts, content)
+	parts = appendText(parts, sb.String())
 	return parts, nil
 }
 

@@ -57,6 +57,7 @@ func TestSpecFormatStringNeedsPlaceholder(t *testing.T) {
 		{"single quoted", `a: f'hello'`},
 		{"pipe", `a: f| hello`},
 		{"raw block", "a: f~~~\n  hello\n~~~"},
+		{"raw block with only an escaped placeholder", "a: f~~~\n  \\$(x)\n~~~"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := make(map[string]any)
@@ -101,32 +102,32 @@ func TestSpecQuotedFormatEscape(t *testing.T) {
 	})
 }
 
-// TestSpecPipeFormatHasNoEscape records that the pipe form does not honour the
-// \$ escape, so a backslash is kept literally.
-func TestSpecPipeFormatHasNoEscape(t *testing.T) {
+// TestSpecPipeFormatEscapesDollar records that a backslash before $( in a
+// pipe format string makes the placeholder introducer literal.
+func TestSpecPipeFormatEscapesDollar(t *testing.T) {
 	m := make(map[string]any)
 	src := `x = "V"` + "\n" + `a: f| \$(x) $(x)`
 	if err := tkl.Parse([]byte(src), m); err != nil {
 		t.Fatalf("unexpected error for %q: %v", src, err)
 	}
-	if m["a"] != `\V V` {
-		t.Errorf("got %#v, want %#v", m["a"], `\V V`)
+	if m["a"] != `$(x) V` {
+		t.Errorf("got %#v, want %#v", m["a"], `$(x) V`)
 	}
 }
 
-// TestSpecRawFormatBackslashIsLiteral asserts that a backslash is not an escape
-// character in a raw format string block, so \$ cannot produce a literal $(.
-func TestSpecRawFormatBackslashIsLiteral(t *testing.T) {
+// TestSpecRawFormatEscapesDollar asserts that a backslash before $( in a raw
+// format string block makes the placeholder introducer literal.
+func TestSpecRawFormatEscapesDollar(t *testing.T) {
 	x := `x = "V"` + "\n"
 
-	t.Run("backslash stays and the placeholder renders", func(t *testing.T) {
+	t.Run("escaped placeholder stays literal", func(t *testing.T) {
 		m := make(map[string]any)
 		src := x + "a: f~~~\n  \\$(x) $(x)\n~~~"
 		if err := tkl.Parse([]byte(src), m); err != nil {
 			t.Fatalf("unexpected error for %q: %v", src, err)
 		}
-		if m["a"] != `\V V`+"\n" {
-			t.Errorf("got %#v, want %#v", m["a"], `\V V`+"\n")
+		if m["a"] != `$(x) V`+"\n" {
+			t.Errorf("got %#v, want %#v", m["a"], `$(x) V`+"\n")
 		}
 	})
 
@@ -141,35 +142,17 @@ func TestSpecRawFormatBackslashIsLiteral(t *testing.T) {
 		}
 	})
 
-	t.Run("a backslash never cancels the placeholder", func(t *testing.T) {
-		// The placeholder is still resolved, which is the observable proof that
-		// the backslash did not escape it.
+	t.Run("an escaped form alone has no placeholder", func(t *testing.T) {
 		m := make(map[string]any)
-		src := `name = "N"` + "\n" + "a: f~~~\n  \\$(name)\n~~~"
-		if err := tkl.Parse([]byte(src), m); err != nil {
-			t.Fatalf("unexpected error for %q: %v", src, err)
+		src := "a: f~~~\n  \\$(name)\n~~~"
+		err := tkl.Parse([]byte(src), m)
+		if err == nil {
+			t.Fatalf("expected an error, got none (output: %#v)", m)
 		}
-		if m["a"] != `\N`+"\n" {
-			t.Errorf("got %#v, want %#v", m["a"], `\N`+"\n")
+		if !strings.Contains(err.Error(), "format string contains no placeholder") {
+			t.Errorf("got %v, want the no-placeholder message", err)
 		}
 	})
-}
-
-// TestSpecRawFormatCannotEscape is the direct statement of the rule: a raw
-// format block has no escape for $(, unlike the quoted forms.
-func TestSpecRawFormatCannotEscape(t *testing.T) {
-	x := `x = "V"` + "\n"
-	src := x + "a: f~~~\n  \\$(x) $(x)\n~~~"
-	m := make(map[string]any)
-	if err := tkl.Parse([]byte(src), m); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if strings.Contains(m["a"].(string), "V V") && strings.HasPrefix(m["a"].(string), `$(x)`) {
-		t.Errorf("a raw block escaped \\$(, but the spec says it cannot: %#v", m["a"])
-	}
-	if m["a"].(string) != `\V V`+"\n" {
-		t.Errorf("got %#v, want %#v", m["a"], `\V V`+"\n")
-	}
 }
 
 func equalMaps(a, b map[string]any) bool {

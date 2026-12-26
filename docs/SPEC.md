@@ -360,9 +360,9 @@ When parsed and rendered, the output is:
 
 ### Escaping a placeholder
 
-Only a double-quoted or single-quoted format string can escape a placeholder. There, a backslash before `$(` makes the text `$(name)` literal rather than a placeholder: `f"\$(name)"` renders as `$(name)`. Other backslash escapes behave exactly as they do in a plain quoted string.
+A backslash before `$(` makes the text `$(name)` literal rather than a placeholder in double-quoted, single-quoted, pipe-style and block format strings: `f"\$(name)"`, `f'\$(name)'`, `f| \$(name)` and a `f~~~ ... ~~~` block containing `\$(name)` all render `$(name)` as literal text. Other backslash escapes in the quoted forms behave exactly as they do in a plain quoted string.
 
-The pipe and raw block forms have no escape. A pipe format string is read literally, so `f| \$(name)` keeps the backslash. In a raw format string block backslashes are literal, as in a plain `~~~` block, so `\$(name)` is a backslash followed by the placeholder, and never the literal text `$(name)`. As a result neither form can produce a literal `$(name)`, which is why escaping is specified for the quoted forms only.
+Other backslashes in a block format string remain literal. A plain `~~~` block is unchanged and does not treat `\$(name)` as an escape.
 
 ### Missing placeholders
 
