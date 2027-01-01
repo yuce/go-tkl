@@ -227,6 +227,15 @@ web_api_key: $(E:SAMPLE_API_KEY)  # evaluates to a string
 max_tokens: $(MAX_TOKENS)         # evaluates to an integer
 enabled: $(API:enabled)           # evaluates to a boolean
 ```
+A placeholder may also resolve to a list or a map. Slices and arrays supplied as a placeholder value become Tickle lists, and maps become Tickle maps, with their elements and values converted recursively: a slice of lists becomes a list of lists, and a map whose values include lists or maps becomes a map of lists and maps. Any scalar type is supported as an element or value, and a nil slice is an empty list.
+
+```
+servers: $(SERVERS)   # resolves to a list, e.g. []string{"a", "b"}
+limits: $(LIMITS)     # resolves to a map, e.g. map[string]any{"max": 100}
+```
+
+A slice or map whose elements or values have an unsupported type is an error, as is a map with non-string keys. A map or list resolved for a placeholder may not be used inside a format string.
+
 If a placeholder is missing, no error is raised, the corresponding entry or list item is removed.
 Consider the following example:
 ```

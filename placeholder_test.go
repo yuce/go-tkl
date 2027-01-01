@@ -259,7 +259,7 @@ func TestPlaceholderUnsupportedTypeError(t *testing.T) {
 	input := `a: $(X)`
 	m := make(map[string]any)
 	err := tkl.Parse([]byte(input), m, tkl.WithResolver(mapResolver(map[string]any{
-		"X": []int{1, 2, 3}, // unsupported type
+		"X": struct{ A int }{1}, // unsupported type
 	})))
 	if err == nil {
 		t.Fatal("expected error for unsupported placeholder value type")

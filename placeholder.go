@@ -2,6 +2,7 @@ package tkl
 
 import (
 	"fmt"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -29,7 +30,51 @@ type StringResolver func(name string) (value string, ok bool)
 
 // newValueFromAny converts an arbitrary Go value into a Tickle value. It is
 // used to convert values returned by a Resolver for placeholders.
+//
+// Slices and arrays are converted to Tickle lists and maps to Tickle maps,
+// recursively: the elements and values may themselves be slices, arrays or
+// maps, or any of the scalar types listed below. A slice or map whose
+// elements or values have an unsupported type is an error, as is a map with
+// non-string keys.
 func newValueFromAny(v any, loc Location) (*value, error) {
+	// Containers are handled through reflection: any slice, array or map is
+	// accepted, not just the exact []any and map[string]any types, and their
+	// elements and values are converted recursively.
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Slice, reflect.Array:
+		if rv.Kind() == reflect.Slice && rv.IsNil() {
+			// A nil slice is an empty list, like any other empty one.
+			return newListValue(newList(), loc), nil
+		}
+		l := newList()
+		for i := 0; i < rv.Len(); i++ {
+			item, err := newValueFromAny(rv.Index(i).Interface(), loc)
+			if err != nil {
+				return nil, err
+			}
+			l.append(item)
+		}
+		return newListValue(l, loc), nil
+	case reflect.Map:
+		if rv.Type().Key().Kind() != reflect.String {
+			return nil, fmt.Errorf("unsupported type %T: maps with non-string keys are not supported", v)
+		}
+		m := newMap()
+		iter := rv.MapRange()
+		for iter.Next() {
+			elem, err := newValueFromAny(iter.Value().Interface(), loc)
+			if err != nil {
+				return nil, err
+			}
+			m.set(iter.Key().String(), elem, loc)
+		}
+		return newMapValue(m, loc), nil
+	}
+
+	// A map with a string key type that is not string - a named string type -
+	// is converted through its keys' string values above; anything else falls
+	// through to the scalar cases, which switch on the concrete type.
 	switch t := v.(type) {
 	case nil:
 		return newStringValue("", loc), nil
